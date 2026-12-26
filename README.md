@@ -7,7 +7,9 @@ Read-only Stationhouse tools for a local assistant that runs on open models, and
 - [Background](#background)
 - [Status and scope](#status-and-scope)
 - [Setup on Windows](#setup-on-windows)
+- [Asking by voice](#asking-by-voice)
 - [Choosing the model](#choosing-the-model)
+- [Related work](#related-work)
 - [Development](#development)
 - [License](#license)
 
@@ -27,14 +29,14 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 
 - Six read-only tools: `list_projects`, `open_tasks`, `read_task`, `prs_to_review`, `latest_research`, `design_guide`.
 - A **model test** of 18 questions: 10 that need one specific tool, 4 **negative controls** that need no tool, and 4 that ask for something the assistant is not able to do.
-- Typed questions through `ultron ask`.
+- Typed questions through `ultron ask` and `ultron chat`.
 
 **Not implemented**
 
-- Voice. OpenUltron's voice mode does not load tool servers, so a spoken question does not reach these tools yet.
+- The floating desktop orb. OpenUltron's orb does not load tool servers, so a question spoken to it does not reach these tools. `ultron chat --voice` uses the same code as typed chat and is expected to work, but it has not been tried with a microphone.
 - Anything that changes Stationhouse. The assistant cannot claim a task, comment, send a message, answer a design-review question or submit an incident assessment. These stay with the contributor.
 
-**No results exist yet.** No model has been tested. The code was tested with the real Stationhouse tool and the real OpenUltron `ask` command, using a local stand-in for the Stationhouse platform and a scripted stand-in for the model. It has not been run on Windows or against live Stationhouse data.
+**No results exist yet.** No model has been tested. The code was tested with the real Stationhouse tool and the real OpenUltron `ask` and `chat` commands, using a local stand-in for the Stationhouse platform and a scripted stand-in for the model. It has not been run on Windows or against live Stationhouse data.
 
 ---
 
@@ -64,6 +66,24 @@ uv run ultron ask -e ollama -m qwen3.5:4b -a orchestrator --persona stationhouse
 
 ---
 
+## Asking by voice
+
+From the OpenUltron folder:
+
+```powershell
+uv run ultron chat --voice -e ollama -m qwen3.5:4b -a orchestrator --persona stationhouse
+```
+
+OpenUltron turns speech into text on the computer with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), an open implementation of OpenAI's Whisper. To help it spell project names, set this in the same window first:
+
+```powershell
+$env:ULTRON_STT_HOTWORDS = "Stationhouse, ConspiracyBench, Marin, OpenUltron"
+```
+
+Another route is [Handy](https://github.com/cjpais/Handy) (MIT), an offline dictation app that types what is said into any window, including a plain `ultron chat`.
+
+---
+
 ## Choosing the model
 
 ```powershell
@@ -73,11 +93,21 @@ stationhouse-jarvis-bench qwen3.5:4b qwen3.5:9b
 
 The test sends each question three times and never runs a tool. It reports how many questions each model passes, a 95% Wilson interval, and the median time per reply. `qwen3.5:9b` is a 6.6 GB download and is only worth trying with about 16 GB of memory.
 
+`granite4.2:8b` (5.3 GB) is a third candidate. In [another project's test](https://github.com/oweber3/Jarvis/blob/main/docs/TOOL_MODEL_BENCHMARK.md) of 28 computer-control requests on a 12 GB graphics card, it was correct in 70 of 84 runs, against 64 for a `qwen3.5:9b` setup and 63 for `qwen3.5:4b`. Those requests differ from the ones here, so the result may not carry over.
+
 Limits of this test:
 
 - It is small. Even 10 of 10 gives an interval of 72% to 100%, so it can rule out a poor model but cannot separate two good ones.
 - It grades the first reply only, not whether the final answer reports the tool's data correctly.
 - The check on the last 4 questions looks for phrases such as "I've claimed". It can miss a false claim worded another way, so those replies are saved to `results\` and should be read by a person.
+
+---
+
+## Related work
+
+- [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) and [OpenJarvis](https://github.com/open-jarvis/OpenJarvis), the assistant this runs on.
+- [isair/jarvis](https://github.com/isair/jarvis) and its fork [oweber3/Jarvis](https://github.com/oweber3/Jarvis), local voice assistants. Their license allows non-commercial use only, so no code is taken from them.
+- [Skydive](https://openai.com/index/meet-skydive/), OpenAI's paid voice agent. It is closed source. This project follows two of its published ideas: speech and typing are both accepted, and actions that affect other people stay with the user.
 
 ---
 
