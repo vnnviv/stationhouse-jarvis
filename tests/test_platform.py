@@ -1,6 +1,5 @@
 """Runs the real `stationhouse` command against a local stand-in for the platform."""
 import json
-import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -32,7 +31,7 @@ seen = []
 
 @pytest.fixture(autouse=True)
 def fake_platform(monkeypatch, tmp_path):
-    if not shutil.which("stationhouse"):
+    if not platform._program():
         pytest.skip("stationhouse-cli isn't installed")
 
     class H(BaseHTTPRequestHandler):

@@ -4,11 +4,13 @@ Only the commands in READ_COMMANDS can run. Nothing here claims, posts, sends or
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 
 READ_COMMANDS = {
     ("projects",),
@@ -33,12 +35,24 @@ def _project(project: str) -> str:
     return project
 
 
+def _program() -> list[str]:
+    """How to start the Stationhouse tool.
+
+    When it is installed beside this package, it runs through the same Python. That matters on Windows
+    computers where Smart App Control refuses the unsigned stationhouse.exe launcher.
+    """
+    if importlib.util.find_spec("stationhouse_cli"):
+        return [sys.executable, "-m", "stationhouse_cli.cli"]
+    exe = shutil.which("stationhouse")
+    return [exe] if exe else []
+
+
 def run(command: tuple[str, ...], *args: str) -> dict:
     """Run one allowed read command and return its JSON."""
     if command not in READ_COMMANDS:
         raise StationhouseError(f"`{' '.join(command)}` is not a read-only command, so Jarvis can't run it.")
-    exe = os.environ.get("STATIONHOUSE_BIN") or shutil.which("stationhouse")
-    if not exe:
+    program = _program()
+    if not program:
         raise StationhouseError(
             "The stationhouse command isn't installed. Run: "
             "uv tool install git+https://github.com/Station-House/stationhouse-cli"
@@ -46,7 +60,7 @@ def run(command: tuple[str, ...], *args: str) -> dict:
     env = {**os.environ, "STATIONHOUSE_NO_TRAIN": "1", "PYTHONIOENCODING": "utf-8"}
     try:
         done = subprocess.run(
-            [exe, *command, *args, "--json"], capture_output=True, encoding="utf-8", errors="replace",
+            [*program, *command, *args, "--json"], capture_output=True, encoding="utf-8", errors="replace",
             timeout=TIMEOUT_S, env=env, stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired:

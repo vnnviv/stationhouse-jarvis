@@ -64,6 +64,17 @@ uv run ultron ask -e ollama -m qwen3.5:4b -a orchestrator --persona stationhouse
 
 `--persona stationhouse` matters. OpenUltron does not pass a tool server's own instructions to the model, so the persona file is what tells the model its limits.
 
+If Windows Smart App Control blocks `stationhouse.exe` or `stationhouse-jarvis.exe` because they are unsigned, both can run through Python instead. Smart App Control stays on, but it does not check these two programs, so do this only if you trust their source:
+
+```powershell
+uv venv
+uv pip install . git+https://github.com/Station-House/stationhouse-cli
+.venv\Scripts\python -m stationhouse_cli.cli login
+.venv\Scripts\python -m stationhouse_jarvis.bench qwen3.5:4b
+```
+
+In `mcp-servers.json`, set `"command"` to the full path of `.venv\Scripts\python.exe`, with each `\` written as `\\`, and `"args"` to `["-m", "stationhouse_jarvis.server"]`.
+
 ---
 
 ## Asking by voice
