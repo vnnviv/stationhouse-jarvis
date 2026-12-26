@@ -9,11 +9,13 @@ authors = [{ name = "Vivian Chan" }]
 dependencies = ["mcp>=2.3,<3"]
 
 [project.optional-dependencies]
+voice = ["faster-whisper>=1.0", "av>=11,<19"]
 dev = ["pytest"]
 
 [project.scripts]
 stationhouse-jarvis = "stationhouse_jarvis.server:main"
 stationhouse-jarvis-bench = "stationhouse_jarvis.bench:main"
+stationhouse-jarvis-app = "stationhouse_jarvis.app:main"
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -23,7 +25,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-stationhouse_jarvis = ["cases.json"]
+stationhouse_jarvis = ["cases.json", "web/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

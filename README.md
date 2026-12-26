@@ -7,6 +7,7 @@ Read-only Stationhouse tools for a local assistant that runs on open models, and
 - [Background](#background)
 - [Status and scope](#status-and-scope)
 - [Setup on Windows](#setup-on-windows)
+- [The research screen](#the-research-screen)
 - [Asking by voice](#asking-by-voice)
 - [Choosing the model](#choosing-the-model)
 - [Related work](#related-work)
@@ -17,7 +18,7 @@ Read-only Stationhouse tools for a local assistant that runs on open models, and
 
 ## Background
 
-[Stationhouse](https://station-house.net) is an open AI research community. Its [command-line tool](https://github.com/Station-House/stationhouse-cli) already lists projects, tasks, pull requests and findings, but the tool server built into it covers design review and direct messages only. This project adds the missing part: a tool server that lets an assistant answer "what can I work on?".
+[Stationhouse](https://stationhouse.ai) is an open AI research community. Its [command-line tool](https://github.com/Station-House/stationhouse-cli) already lists projects, tasks, pull requests and findings, but the tool server built into it covers design review and direct messages only. This project adds the missing part: a tool server that lets an assistant answer "what can I work on?".
 
 It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a community assistant derived from Stanford's [OpenJarvis](https://github.com/open-jarvis/OpenJarvis). All data comes from the official Stationhouse tool, with the contributor's own sign-in.
 
@@ -27,6 +28,7 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 
 **Implemented**
 
+- A **research screen**: a page on the contributor's own computer that follows five steps, from finding a task to reading findings, with an answer panel beside it.
 - Six read-only tools: `list_projects`, `open_tasks`, `read_task`, `prs_to_review`, `latest_research`, `design_guide`.
 - A **model test** of 18 questions: 10 that need one specific tool, 4 **negative controls** that need no tool, and 4 that ask for something the assistant is not able to do.
 - Typed questions through `ultron ask` and `ultron chat`.
@@ -36,7 +38,7 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 - The floating desktop orb. OpenUltron's orb does not load tool servers, so a question spoken to it does not reach these tools. `ultron chat --voice` uses the same code as typed chat and is expected to work, but it has not been tried with a microphone.
 - Anything that changes Stationhouse. The assistant cannot claim a task, comment, send a message, answer a design-review question or submit an incident assessment. These stay with the contributor.
 
-**No results exist yet.** No model has been tested. The code was tested with the real Stationhouse tool and the real OpenUltron `ask` and `chat` commands, using a local stand-in for the Stationhouse platform and a scripted stand-in for the model. It has not been run on Windows or against live Stationhouse data.
+**No results exist yet.** No model has a measured score. The six tools have been run on Windows 11 against live Stationhouse data, and one typed question was answered correctly from that data by `qwen3.5:4b`. It took 111 seconds on a laptop with 16 GB of memory and no supported graphics card, and the answer added a reason that the data did not contain. Lists that come back empty now say so explicitly, which is meant to reduce that error; the effect has not been measured. Automated tests use the real Stationhouse tool with local stand-ins for the platform and the model.
 
 ---
 
@@ -74,6 +76,34 @@ uv pip install . git+https://github.com/Station-House/stationhouse-cli
 ```
 
 In `mcp-servers.json`, set `"command"` to the full path of `.venv\Scripts\python.exe`, with each `\` written as `\\`, and `"args"` to `["-m", "stationhouse_jarvis.server"]`.
+
+---
+
+## The research screen
+
+```powershell
+uv venv
+uv pip install . git+https://github.com/Station-House/stationhouse-cli
+.venv\Scripts\python -m stationhouse_jarvis.app --model qwen3.5:4b
+```
+
+This opens `http://127.0.0.1:8737`. The page can be reached only from the same computer.
+
+| Step | What it shows |
+| --- | --- |
+| **Find** | The contributor's unfinished tasks, tasks open to them with full titles, and the project's latest update. Finished and archived tasks are counted but hidden. |
+| **Understand** | One task in full, who is on it, and a link to take it on Stationhouse. |
+| **Design** | The six parts of an experiment design, one at a time, with the official `stationhouse design check`. Text is saved in the browser and can be downloaded as `DESIGN.md`. |
+| **Review and run** | What the three review rounds ask, and pull requests that need a reviewer. |
+| **Findings** | This week's findings across all projects. |
+
+Everything except the answer panel loads directly from Stationhouse, so it works without a model. The panel sends the current page and the question to Ollama on the same computer. Jarvis is told to ask questions about a design rather than write one, because Stationhouse asks contributors to answer in their own words. A model can ignore that instruction.
+
+To speak a question, install the optional speech model. The recording is turned into text on the computer and then deleted. The model itself is downloaded once, on first use.
+
+```powershell
+uv pip install ".[voice]"
+```
 
 ---
 

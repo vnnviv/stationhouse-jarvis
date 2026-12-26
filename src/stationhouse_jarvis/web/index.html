@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis for Stationhouse</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="brand"><strong>Jarvis</strong><span>your guide to research on Stationhouse</span></div>
+  <label class="project">Project <select id="project" aria-label="Project"></select></label>
+</header>
+<nav id="line" aria-label="Research steps"></nav>
+<div class="layout">
+  <main id="main" tabindex="-1" aria-live="polite"></main>
+  <aside aria-label="Ask Jarvis">
+    <h2>Ask Jarvis</h2>
+    <p id="model" class="quiet"></p>
+    <div id="chat" role="log" aria-live="polite"></div>
+    <div id="ideas"></div>
+    <form id="ask">
+      <textarea id="q" rows="2" aria-label="Your question" placeholder="Ask about what's on this page"></textarea>
+      <div class="row">
+        <button type="button" id="mic" class="plain" hidden>Speak</button>
+        <button type="submit" class="main">Ask</button>
+      </div>
+    </form>
+    <label class="quiet speak"><input type="checkbox" id="aloud"> Read answers aloud</label>
+  </aside>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

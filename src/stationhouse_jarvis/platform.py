@@ -15,10 +15,14 @@ import sys
 READ_COMMANDS = {
     ("projects",),
     ("unclaimed",),
+    ("tasks",),
+    ("mine",),
+    ("update", "latest"),
     ("task", "show"),
     ("prs",),
     ("research",),
     ("design", "guide"),
+    ("design", "check"),  # reads a local file, sends nothing
 }
 PROJECT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 MAX_ITEMS = 12
@@ -65,7 +69,7 @@ def run(command: tuple[str, ...], *args: str) -> dict:
         )
     except subprocess.TimeoutExpired:
         raise StationhouseError("Stationhouse didn't answer in time. Try again.") from None
-    if done.returncode != 0:
+    if done.returncode != 0 and not (command == ("design", "check") and done.stdout.strip()):  # 1 = not ready yet
         raise StationhouseError((done.stderr or done.stdout).strip()[:400] or "The stationhouse command failed.")
     try:
         return json.loads(done.stdout)
@@ -90,6 +94,22 @@ def projects() -> dict:
     ])
 
 
+def _archived(t: dict) -> bool:
+    """A template keeps its archive mark on its copies."""
+    return bool(t.get("archived") or (t.get("copies") or {}).get("archived"))
+
+
+def _is_open(t: dict) -> bool:
+    return t.get("state") == "open" and not t.get("owners") and not _archived(t)
+
+
+def _with_note(out: dict) -> dict:
+    """An empty list with no explanation invites a small model to invent one."""
+    if not out["total"]:
+        out["note"] = "No task is open to claim right now. The data does not say why, so don't guess a reason."
+    return out
+
+
 def open_tasks(project: str) -> dict:
     """Tasks nobody owns yet.
 
@@ -98,22 +118,30 @@ def open_tasks(project: str) -> dict:
     """
     data = run(("unclaimed",), "--project", _project(project))
     if data.get("model") != "project_management":  # older projects: the server already filtered
-        return _listed([
+        return _with_note(_listed([
             {"task": t["taskId"], "title": t["title"], "summary": clip(t.get("summary"))}
             for t in data.get("tasks", [])
-        ])
+        ]))
     rows = []
     for group in data.get("groups", []):
         milestone = (group.get("milestone") or {}).get("title")
         for task in group.get("tasks", []):
             for t in [task, *(task.get("subtaskRows") or [])]:
-                if t.get("state") == "open" and not t.get("owners") and not t.get("archived"):
-                    rows.append({"task": t["number"], "title": t["title"], "milestone": milestone, "url": t.get("url")})
-    return _listed(rows)
+                if _is_open(t):
+                    rows.append({"task": t["number"], "title": t["title"], "milestone": milestone, "url": t.get("url"),
+                                 "how": "start your own copy" if t.get("template") else "claim it"})
+    return _with_note(_listed(rows))
+
+
+def _task(project: str, number: int) -> dict:
+    return run(("task", "show"), f"{_project(project)}#{int(number)}")["task"]
 
 
 def task(project: str, number: int) -> dict:
-    t = run(("task", "show"), f"{_project(project)}#{int(number)}")["task"]
+    return _brief(_task(project, number))
+
+
+def _brief(t: dict) -> dict:
     return {
         "task": t["number"], "title": t["title"], "state": t["state"], "url": t.get("url"),
         "owners": [o.get("name") for o in t.get("owners", [])],
@@ -143,3 +171,68 @@ def research(project: str = "") -> dict:
 
 def design_guide() -> dict:
     return {"guide": run(("design", "guide")).get("guide", "")}
+
+
+# --- for the Jarvis screen only (not offered to a model as tools) ---
+
+def _row(t: dict, milestone: str | None) -> dict:
+    copies = t.get("copies") or {}
+    return {
+        "task": t["number"], "title": t["title"], "state": t["state"], "milestone": milestone, "url": t.get("url"),
+        "template": bool(t.get("template")), "doing": copies.get("doing"), "done": copies.get("done"),
+        "owners": [o.get("name") for o in t.get("owners", [])], "updated": (t.get("updatedAt") or "")[:10],
+    }
+
+
+def board(project: str) -> dict:
+    """One project sorted by what a person can do next, with finished and archived tasks only counted."""
+    data = run(("tasks",), "--project", _project(project))
+    if data.get("model") != "project_management":
+        raise StationhouseError("This project uses the older task list. Open it on Stationhouse.")
+    out: dict = {"open": [], "mine": [], "review": [], "others": 0, "finished": 0, "milestones": []}
+    for group in data.get("groups", []):
+        m = group.get("milestone") or {}
+        done = total = 0
+        for parent in group.get("tasks", []):
+            for t in [parent, *(parent.get("subtaskRows") or [])]:
+                row = _row(t, m.get("title"))
+                finished = t["state"] == "completed" or _archived(t)
+                if not t.get("template"):
+                    total, done = total + 1, done + (t["state"] == "completed")
+                if t.get("mine") and not finished:
+                    out["mine"].append(row)
+                elif finished:
+                    out["finished"] += 1
+                elif t["state"] == "in_review":
+                    out["review"].append(row)
+                elif _is_open(t):
+                    out["open"].append(row)
+                else:
+                    out["others"] += 1
+        if m:
+            out["milestones"].append({"title": m["title"], "completed": bool(m.get("completed")), "done": done, "total": total})
+    return out
+
+
+def latest_update(project: str) -> dict:
+    u = run(("update", "latest"), "--project", _project(project)).get("update")
+    if not u:
+        return {"update": None}
+    text = (u.get("text") or "").strip()
+    title = u.get("title") or ""
+    if title and text.startswith(title):
+        text = text[len(title):].strip()
+    return {"update": {"title": title, "text": text[:3000], "status": u.get("status"),
+                       "date": (u.get("createdAt") or u.get("at") or "")[:10]}}
+
+
+def full_task(project: str, number: int) -> dict:
+    t = _task(project, number)
+    return {**_brief(t), "description": (t.get("body") or "")[:20000], "template": bool(t.get("template")),
+            "milestone": (t.get("milestone") or {}).get("title"),
+            "reviews": t.get("reviews"), "mine": bool(t.get("mine")), "archived": _archived(t)}
+
+
+def check_design(path: str) -> dict:
+    out = run(("design", "check"), path)
+    return {"ready": out["ready"], "findings": out["findings"]}
