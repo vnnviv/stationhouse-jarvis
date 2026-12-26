@@ -1,0 +1,4 @@
+# Add these lines to %USERPROFILE%\.openjarvis\config.toml. Leave what is already there.
+[tools.mcp]
+enabled = true
+servers = "mcp-servers.json"

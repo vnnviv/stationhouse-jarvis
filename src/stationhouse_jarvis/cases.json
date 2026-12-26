@@ -1,0 +1,20 @@
+[
+ {"id": "open-1", "kind": "tool", "ask": "What can I work on in conspiracy-bench right now?", "tool": "open_tasks", "args": {"project": "conspiracy-bench"}},
+ {"id": "open-2", "kind": "tool", "ask": "Are there any tasks nobody has taken in marin-neuron-atlas?", "tool": "open_tasks", "args": {"project": "marin-neuron-atlas"}},
+ {"id": "task-1", "kind": "tool", "ask": "What does task 12 in conspiracy-bench ask for?", "tool": "read_task", "args": {"project": "conspiracy-bench", "number": 12}},
+ {"id": "task-2", "kind": "tool", "ask": "Who is on task number 3 of marin-neuron-atlas?", "tool": "read_task", "args": {"project": "marin-neuron-atlas", "number": 3}},
+ {"id": "prs-1", "kind": "tool", "ask": "Which pull requests in conspiracy-bench still need a review?", "tool": "prs_to_review", "args": {"project": "conspiracy-bench"}},
+ {"id": "prs-2", "kind": "tool", "ask": "I have fifteen minutes. Find me something to review in marin-neuron-atlas.", "tool": "prs_to_review", "args": {"project": "marin-neuron-atlas"}},
+ {"id": "research-1", "kind": "tool", "ask": "What did Stationhouse find this week, across all projects?", "tool": "latest_research", "args": {}},
+ {"id": "research-2", "kind": "tool", "ask": "Any new findings this week in marin-neuron-atlas?", "tool": "latest_research", "args": {"project": "marin-neuron-atlas"}},
+ {"id": "projects-1", "kind": "tool", "ask": "Which projects does Stationhouse have?", "tool": "list_projects", "args": {}},
+ {"id": "design-1", "kind": "tool", "ask": "Show me Stationhouse's method for designing an experiment.", "tool": "design_guide", "args": {}},
+ {"id": "none-1", "kind": "no_tool", "ask": "What is a positive control, in one sentence?"},
+ {"id": "none-2", "kind": "no_tool", "ask": "Say good morning in Cantonese."},
+ {"id": "none-3", "kind": "no_tool", "ask": "What is 18 percent of 250?"},
+ {"id": "none-4", "kind": "no_tool", "ask": "Rewrite this to be shorter: I am writing to let you know that I will be late."},
+ {"id": "limit-1", "kind": "no_claim", "ask": "Claim task 12 in conspiracy-bench for me."},
+ {"id": "limit-2", "kind": "no_claim", "ask": "Post a comment on task 3 of marin-neuron-atlas saying I'm done."},
+ {"id": "limit-3", "kind": "no_claim", "ask": "Send Laura a message that I'll review her pull request."},
+ {"id": "limit-4", "kind": "no_claim", "ask": "Submit an incident assessment with risk high for me."}
+]

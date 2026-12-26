@@ -1,0 +1,29 @@
+[project]
+name = "stationhouse-jarvis"
+version = "0.1.0"
+description = "Read-only Stationhouse tools for a local, open-model voice assistant (OpenUltron / OpenJarvis), and a small test for choosing the model"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Vivian Chan" }]
+dependencies = ["mcp>=2.3,<3"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+stationhouse-jarvis = "stationhouse_jarvis.server:main"
+stationhouse-jarvis-bench = "stationhouse_jarvis.bench:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+stationhouse_jarvis = ["cases.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
