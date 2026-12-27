@@ -1,0 +1,2 @@
+require('fs').mkdirSync('f',{recursive:true});const {sim}=require('./rig.js');const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:440,height:484}});
+for(const n of process.argv.slice(2)){const s=sim(n);for(let i=0;i<s.length;i++){await p.setContent('<body style="margin:0;background:transparent">'+s[i].replace('width="500" height="550"','width="440" height="484"'));await p.screenshot({path:`f/${n}-${String(i).padStart(3,'0')}.png`,omitBackground:true})}}await b.close()})()
