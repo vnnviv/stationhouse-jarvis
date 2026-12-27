@@ -267,11 +267,82 @@ def test_a_question_during_a_guide_is_answered_and_not_written_down():
     assert not c.interview.answers and "Experiment design" in model.sent[-1][-1]["content"]
 
 
-def test_what_to_work_on_comes_from_stationhouse_and_not_the_model():
+MARIN = {"id": "marin", "open": [{"task": 1, "title": "Find the Evil Neuron", "url": "https://stationhouse.ai/marin/tasks/1"},
+                                {"task": 2, "title": "Curate prompts", "url": "https://stationhouse.ai/marin/tasks/2"}],
+         "mine": [{"task": 9, "title": "My task"}], "review": []}
+
+
+def ready(c, monkeypatch):
+    c.boards = [("CB", {"id": "cb", "open": [], "mine": [], "review": []}), ("Marin", MARIN)]
+    c.learned.set()
+    monkeypatch.setattr(platform, "full_task", lambda p, n: {"task": n, "title": "T", "state": "open", "owners": [], "description": f"About number {n}."})
+
+
+def test_whats_open_comes_from_stationhouse_and_not_the_model(monkeypatch):
     c, desk, model = jarvis("no.")
-    c.boards = [("CB", {"open": [], "mine": []}), ("Marin", {"open": [{"title": "Find the Evil Neuron"}], "mine": [{"title": "My task"}]})]
-    c.hear("What can I work on?")
-    assert rows(desk) == [["My task", "now"], ["Find the Evil Neuron", "todo"]] and not model.sent
+    ready(c, monkeypatch)
+    c.hear("What's open on Stationhouse?")
+    assert rows(desk) == [["My task", "now"], ["Find the Evil Neuron", "todo"], ["Curate prompts", "todo"]] and not model.sent
+
+
+@pytest.mark.parametrize("ask", ["Can you suggest specific tasks for me?", "What can I work on?", "Help me find a task", "Which task should I try?"])
+def test_suggestions_start_with_the_person_and_not_a_script(monkeypatch, home, ask):
+    c, desk, model = jarvis("[2] Curate prompts suits you because you like writing. ", "[7] Not real.")
+    ready(c, monkeypatch)
+    c.hear(ask)
+    assert not model.sent and c.walk is None and said(desk)[-1].startswith("Sure. What are you interested in")
+    c.hear("I like writing and I have two hours")
+    sent = model.sent[0][-1]["content"]
+    assert "<person>I like writing and I have two hours</person>" in sent and "[2] Curate prompts" in sent and "Already started: My task" in sent
+    assert rows(desk) == [["Curate prompts", "todo"]] and said(desk)[-1].startswith("Want me to open it") and not home
+    c.hear("yes please")
+    assert home == ["https://stationhouse.ai/marin/tasks/2"] and c.walk is None
+    c.hear("tell me more about that one")
+    assert "About number 2." in model.sent[1][-1]["content"]
+    c.hear(ask)  # it remembers, so it doesn't ask twice
+    assert len(model.sent) == 3 and companion.Companion(model, "g", desk, HOME[0]).about == "I like writing and I have two hours"
+
+
+def test_what_they_say_in_the_request_is_enough(monkeypatch):
+    c, _, model = jarvis("[1] Find the Evil Neuron is close.")
+    ready(c, monkeypatch)
+    c.hear("Suggest a task about neurons for a beginner")
+    assert len(model.sent) == 1
+
+
+def test_yes_means_nothing_without_an_offer(home):
+    c, _, model = jarvis("ok.")
+    c.hear("Yeah")
+    assert not home and not model.sent
+
+
+def test_a_question_back_is_not_kept_as_an_interest():
+    c, _, model = jarvis("ok.")
+    c.asking = True
+    c.hear("What do you mean by that?")
+    assert not c.about and len(model.sent) == 1
+
+
+def test_a_guide_looks_different_and_a_question_in_it_does_not():
+    c, desk, model = jarvis("It is a project page.")
+    desk.lines = [words("All projects"), MENU]
+    c.hear("show me around")
+    assert {"guiding": True} in desk.shown and "Showing you around" in desk.shown[-1]["label"]
+    desk.shown.clear()
+    c.hear("What is this page for?")
+    talk = next(m for m in desk.shown if m.get("state") == "talking")
+    assert talk["label"] == "Answering you" and any(m.get("guiding") is False for m in desk.shown)
+    assert {"guiding": True} in desk.shown and "Showing you around" in desk.shown[-1]["label"]
+    c.hear("stop")
+    assert desk.shown[-1]["label"] == "" and any(m.get("guiding") is False for m in desk.shown[-3:])
+
+
+def test_it_opens_by_asking_what_they_need():
+    c, desk, model = jarvis()
+    c.welcome()
+    assert "What would you like help with?" in said(desk)[-1] and len(rows(desk)) == 4 and c.walk is None
+    c.welcome()
+    assert said(desk)[-1] == "What would you like help with?" and not model.sent
 
 
 def test_words_added_while_thinking_change_the_question():
