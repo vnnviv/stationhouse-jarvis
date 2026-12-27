@@ -533,6 +533,9 @@ class Companion:
                     text, self.added = f"{text} {self.added}", ""
                     self.stop.clear()
                     self.hear(text)
+            except platform.LowMemory as e:
+                self.say(str(e), None)
+                self.rest()
             except Exception as e:  # one bad answer must not end Jarvis
                 print(f"answering failed: {type(e).__name__}: {e}", file=sys.stderr)
                 self.overlay.send(state="ready", label="Something went wrong. Try again", unmark=True)
@@ -1201,11 +1204,14 @@ class Companion:
         if s.error:
             return [s.error]
         r = s.result or {}
+        if r.get("unseen"):
+            return [f"No source I found mentions {r['unseen']}, so I can't answer this. Check the name, or try another one. What do you know about it so far?"]
         if not s.quotes:
             return ["I didn't find anything that answers this. That can mean nobody has written about it, or that other search words would work better. Which words would you try?"]
         if r.get("near"):
             return ["Nothing I found answers this directly. The closest lines are on the page. What would you search for next, or what do you think so far?"]
         out = [p["text"] for p in r.get("answer", [])] or [f"I found {len(s.quotes)} sentences about it, but no clear answer."]
+        out += [f"But {p['text'][0].lower()}{p['text'][1:]}" for p in r.get("but", [])[:1]]
         if against := sum(q["fit"] == "against" for q in s.quotes):
             out.append(f"{against} of the quotes {'goes' if against == 1 else 'go'} against what you expected.")
         out.append(f"The sources differ. {r['disagree']}" if r.get("disagree") else "That rests on one source, so treat it carefully." if r.get("alone") else "")

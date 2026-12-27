@@ -34,6 +34,10 @@ class StationhouseError(RuntimeError):
     """A problem the person can act on, in plain words."""
 
 
+class LowMemory(StationhouseError):
+    """The computer has no room for the model. Its text is meant to be shown and spoken."""
+
+
 def _project(project: str) -> str:
     if not PROJECT_ID.fullmatch(project or ""):
         raise StationhouseError(f"{project!r} is not a project id. Use list_projects to see them.")

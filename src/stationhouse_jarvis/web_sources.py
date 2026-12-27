@@ -86,7 +86,7 @@ def papers(words: str, most: int = 6) -> list:
             continue
         facts = ["retracted" if w.get("is_retracted") else "", "" if place.get("is_published") else "may not be peer reviewed", f"cited {w.get('cited_by_count') or 0} times"]
         out.append({"where": "Paper", "title": _clean(w.get("display_name")), "url": url, "date": str(w.get("publication_year") or ""),
-                    "about": ", ".join(filter(None, facts)), "text": _clean(" ".join(word for _, word in order)), "retracted": bool(w.get("is_retracted"))})
+                    "about": ", ".join(filter(None, facts)), "text": _clean(re.sub(r"\$\$|\\(?=%)", "", " ".join(word for _, word in order))), "retracted": bool(w.get("is_retracted"))})
     return out
 
 
@@ -113,7 +113,7 @@ def websites(words: str) -> list:
             return found
     except WebError as e:
         print(f"Marginalia: {e}", file=sys.stderr)
-    return shared_links(words)
+    return [{**r, "about": f"{r['about']}, shared on Hacker News"} for r in shared_links(words)]
 
 
 def marginalia(words: str, most: int = 4) -> list:

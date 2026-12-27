@@ -25,17 +25,20 @@ class Brain:
 
     def choose(self, messages, form, limit=80):
         self.sent.append(messages)
-        for kind in ("questions", "picks", "answer", "keep", "question"):
+        for kind in ("questions", "lines", "helps", "answer", "keep", "question"):
             if kind in form["properties"]:
                 got = self.say[kind]
                 if isinstance(got, Exception):
                     raise got
+                if kind == "helps":  # one judgement per line, in turn
+                    self.judged = getattr(self, "judged", -1) + 1
+                    return got[self.judged % len(got)]
                 return got if isinstance(got, dict) else {kind: got}
 
 
 GOOD = dict(questions={"questions": ["Which kind of model do you mean?"], "searches": ["steering neuron conspiracies language model"]},
-            picks=[{"line": 1, "says": "it changes", "direct": True, "fit": "supports"}, {"line": 3, "says": "no change", "direct": True, "fit": "against"}],
-            answer={"answer": [{"text": "One neuron can change what a model says.", "from": [1, 2]}], "agree": "", "disagree": "They found opposite results.", "unsure": "Few prompts.", "missing": "Larger models."},
+            lines=[1, 3], helps=[{"helps": "answers", "fit": "supports"}, {"helps": "answers", "fit": "against"}],
+            answer={"answer": [{"text": "One neuron can change what a model says.", "from": [1, 2]}], "agree": "", "disagree": "One neuron did change what the model says in one test, and did not change it in the other.", "unsure": "Few prompts.", "missing": "Larger models."},
             question={"question": "What would change your mind?"})
 
 
@@ -62,13 +65,13 @@ def test_quotes_are_the_sources_own_words_with_a_link(session):
     for q in out["quotes"]:
         assert q["quote"] in PAPER["text"] + OTHER["text"] and q["link"].startswith(out["sources"][q["source"]]["url"] + "#:~:text=")
     assert {q["fit"] for q in out["quotes"]} == {"supports", "against"} and out["trouble"] == ["Web search: That site is busy."]
-    assert "Yes, I think it does" in session.jarvis.sent[1][1]["content"]
+    assert "Yes, I think it does" in session.jarvis.sent[2][1]["content"] and "Yes, I think" not in session.jarvis.sent[1][1]["content"]
 
 
 def test_a_number_that_is_not_in_the_quote_is_not_an_answer():
     quotes = [{"source": 0, "quote": "It changed 40 of 100 replies."}, {"source": 1, "quote": "It changed nothing in replies."}]
     raw = {"answer": [{"text": "It changed 40 of 100 replies.", "from": [1]}, {"text": "It changed 90% of replies.", "from": [1]}, {"text": "Models are smart.", "from": [2]}, {"text": "No source.", "from": []}],
-           "agree": "Both a.", "disagree": "They differ.", "unsure": "u", "missing": "m"}
+           "agree": "Both a.", "disagree": "One changed 40 replies and the other changed nothing in replies.", "unsure": "u", "missing": "m"}
     out = research.checked(raw, quotes)
     assert [a["text"] for a in out["answer"]] == ["It changed 40 of 100 replies."] and out["loose"] == ["It changed 90% of replies.", "Models are smart."]
     assert out["disagree"] and not out["alone"]
@@ -93,7 +96,7 @@ def test_a_retracted_paper_is_never_evidence():
 
 
 def test_the_model_being_off_still_leaves_the_sources(session):
-    session.jarvis.say.update(questions=OSError(), picks=OSError())
+    session.jarvis.say.update(questions=OSError(), lines=OSError())
     out = session.start(QUESTION)
     assert out["asks"][0]["ask"] == research.EXPECT and out["searches"] == ["steering neuron language model conspiracies"]
     out = session.look(True, wait=True)
@@ -127,10 +130,51 @@ def test_an_invented_reason_or_order_is_not_shown_as_an_answer():
 
 
 def test_related_lines_without_an_answer_are_not_summed_up(session):
-    session.jarvis.say["picks"] = [{"line": 1, "says": "about neurons", "direct": False, "fit": "supports"}, {"line": 2, "says": "Nothing here", "direct": True, "fit": "against"}]
+    session.jarvis.say.update(lines=[1, 2], helps=[{"helps": "partly", "fit": "supports"}, {"helps": "other", "fit": "against"}])
     session.start(QUESTION)
     out = session.look(True, wait=True)
-    assert [q["fit"] for q in out["quotes"]] == ["background"] and out["result"]["near"] and not out["result"]["answer"] and len(session.jarvis.sent) == 2
+    assert [q["fit"] for q in out["quotes"]] == ["background"] and out["result"]["near"] and not out["result"]["answer"] and len(session.jarvis.sent) == 4
+
+
+def test_a_name_that_no_source_uses_is_said_and_never_answered(session):
+    session.jarvis.say["questions"] = {"questions": ["Which?"], "searches": ["steering neuron language model"]}
+    session.start("Does steering one neuron in a language model raise the purple elephant score?")
+    out = session.look(True, wait=True)
+    assert out["result"]["near"] and out["result"]["unseen"] == "purple elephant score" and not out["result"]["answer"] and not any(q["direct"] for q in out["quotes"])
+    assert "purple elephant score" in session.text()
+    assert research.unseen("Do longer prompts make models more accurate?", [{"title": "Long prompts", "text": "They improve the accuracy of a model."}]) == ""
+
+
+def test_the_limits_in_a_quote_are_not_dropped():
+    quotes = [{"source": 0, "quote": "Steering one neuron of a small model can impose a topic, yet replications show that many published recipes are fragile."},
+              {"source": 1, "quote": "This suggests that a stance can be steered without finetuning."}]
+    out = research.checked({"answer": [{"text": "Steering one neuron can impose a topic.", "from": [1]}, {"text": "A stance is steered without finetuning.", "from": [2]}]}, quotes)
+    assert "yet replications show" in out["but"][0]["text"] and "suggests" in out["but"][1]["text"]
+    assert not research.checked({"answer": [{"text": "One neuron can impose a topic, but replications show many published recipes are fragile.", "from": [1]}]}, quotes)["but"]
+
+
+def test_a_summary_that_says_it_found_nothing_is_not_an_answer():
+    quotes = [{"source": 0, "quote": "About 90% of neuron sides have one main job."}, {"source": 1, "quote": "We need a matching control on other data."}]
+    out = research.checked({"answer": [{"text": "The evidence does not mention this metric.", "from": [1]}]}, quotes)
+    assert out["near"] and not out["answer"] and not out["loose"]
+    out = research.checked({"answer": [{"text": "We need a matching control on other data.", "from": [2]}, {"text": "Measure neuron sides with one main job.", "from": [1]}], "agree": "Both need more data."}, quotes)
+    assert out["answer"][0]["text"].startswith("The authors need") and out["loose"] and not out["agree"]
+
+
+def test_a_further_question_never_suggests_a_design(session):
+    session.start(QUESTION)
+    session.jarvis.say["question"] = {"question": "Would comparing it with random neurons help?"}
+    assert session.push_further("I would compare it with random neurons") in research.NEXT
+
+
+def test_low_memory_is_said_before_the_model_is_loaded(session, monkeypatch):
+    j = app.Jarvis("m", "http://127.0.0.1:9")
+    monkeypatch.setattr(app, "memory_left", lambda: 1.5)
+    with pytest.raises(platform.LowMemory, match="1.5 GB"):
+        j.choose([], {})
+    session.start(QUESTION)
+    session.jarvis.say["lines"] = platform.LowMemory("Close something big.")
+    assert session.look(True, wait=True)["error"].startswith("Close something big. There is no summary")
 
 
 def test_reading_lists_are_not_evidence():
@@ -176,7 +220,7 @@ def test_a_page_they_add_is_used_first(session, monkeypatch):
     session.start(QUESTION)
     session.look(False, wait=True)
     monkeypatch.setattr(web_sources, "page", lambda url: {**OTHER, "url": url})
-    session.jarvis.say["picks"] = [{"line": 1, "says": "x", "direct": False, "fit": "background"}]
+    session.jarvis.say.update(lines=[1], helps=[{"helps": "partly"}])
     out = session.add_page("https://example.org/a", wait=True)
     assert out["sources"][0]["about"] == "you added this" and out["quotes"]
 
