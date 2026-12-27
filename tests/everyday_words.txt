@@ -1,0 +1,156 @@
+# answer
+What is a control?
+Can you explain this page to me?
+What am I looking at?
+Why does this matter?
+I'm confused, where should I begin?
+How does fine-tuning work?
+Is this task hard?
+What's the difference between a control and a baseline?
+Can you summarize this?
+Tell me about this project
+What do I do next?
+How do I join a project?
+Who is working on this?
+What does LoRA mean?
+Can you help me understand this chart?
+Is this result real?
+What happens if I press this?
+I don't understand this part
+Do you think this is a good experiment?
+How long will this take me?
+Go over the results with me
+What's this button do?
+I want to know what this study found
+Can you show me what this means?
+Give me an example of a control
+Take me through this chart
+What did they find?
+Help me understand this task
+Can you review what this says?
+Is my design any good?
+What's the point of this?
+So what is this page about?
+Can you break this down for me?
+What should I look at first on this page?
+Could you find the main result for me?
+Is there anything here about controls?
+Which of these results matters most?
+Open question, what would make this fair?
+What project is this?
+How many tasks are done?
+Can you go through this with me?
+I want to understand how they measured it
+Show me what the control group is
+What's a good way to learn this?
+Can you help me with this?
+Why did they pick this model?
+Can you read this to me?
+Is this a good task for me?
+What does this task want?
+Go deeper on that
+Can you give me an example?
+What's the next step here?
+Who can I ask about this?
+Okay so what does that mean for my project?
+Can you suggest a better control?
+Did they pick a good metric?
+What are they testing here?
+Is there a deadline for this?
+Can you tell me what's important on this screen?
+What would someone work on in this project?
+I'm lost
+Can you make this simpler?
+What's the best result on this page?
+Is something wrong with this data?
+Why is that number so low?
+Could you compare these two?
+What do reviewers look for?
+Can you give me the short version?
+What's a neuron?
+So this one is about safety?
+How would I even begin this task?
+Tell me something interesting about this
+What does open to claim mean?
+Which model did they use?
+Do I need to code for this?
+Can I do this without a GPU?
+
+# suggest
+Can you suggest specific tasks for me?
+What should I work on?
+What can I do?
+Can you recommend a project?
+Find me something to work on
+I'm looking for a task
+Which task is good for a beginner?
+Help me pick a task
+What task fits me?
+Give me a task
+Do you have any tasks for me?
+I need a task
+What tasks would be good for me?
+Can you find a task that I would like?
+I don't know what to work on
+What do you think I should work on?
+Got anything for someone who likes writing?
+Show me tasks I could do
+Pick something for me
+What's a good first task?
+Are there any tasks about data?
+I want to start contributing but don't know where
+Can you match me with a task?
+Something easy to start with please
+Find me a task that takes an hour
+What would you recommend I work on?
+Any task ideas for me?
+I've got an hour, what should I do?
+What are some tasks for beginners?
+Recommend something
+What tasks match my interests?
+Suggest a few tasks
+Could you help me choose something to work on?
+I'd like to do something with writing
+Tell me which task to do
+What's available for me to work on?
+
+# walk
+Show me around
+Walk me through starting a task
+Show me how to claim a task
+Can you give me a tour?
+Guide me through this step by step
+Walk me through how to start a task
+Give me a tour of Stationhouse
+Show me how to start a task
+Can you show me around the site?
+Walk me through claiming a task
+Take me around
+Can you walk me through picking a task?
+Guide me around the website
+Show me the way to claim a task
+
+# design
+Help me design an experiment
+Let's design something
+Walk me through designing an experiment
+I want to design an experiment
+Can you help me with my experiment design?
+
+# review
+Help me review this pull request
+Let's start a review
+
+# help
+What can you do?
+Help
+Hey Jarvis
+What can you help me with?
+Hello
+Hi Jarvis
+What do you do?
+Hey
+
+# today
+What's open on Stationhouse?
+Where was I?

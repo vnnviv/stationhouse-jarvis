@@ -51,7 +51,7 @@ _PAUSE = re.compile(r"^\W*(jarvis\W+)?(stop listening|go to sleep|pause|mute)\W*
 _QUIT = re.compile(r"^\W*(goodbye|good bye|quit|close|exit)\W+jarvis\W*$|^\W*jarvis\W+(quit|close|exit)\W*$", re.I)
 _GUIDE = re.compile(r"\bopen (the |my )?(research )?guide\b", re.I)
 _POLITE = r"^\W*(?:(?:hey |ok(?:ay)? )?jarvis\W+)?(?:(?:can|could|would) you |please |just |now |and |let'?s )*"
-_SCROLL = re.compile(_POLITE + r"(?:keep |go |page |scroll(?:ing)?\W*)+(?:the page )?(down|up|(?:to the |all the way )*(?:top|bottom|down|up))?(?: a (?:bit|little)| more| again| further| please)*\W*$", re.I)
+_SCROLL = re.compile(_POLITE + r"(?:keep |go |move |page |back |scroll(?:ing)?\W*)+(?:the page |back )?(down|up|(?:to the |all the way )*(?:top|bottom|down|up))?(?: of the (?:page|screen))?(?: a (?:bit|little)| some| more| again| further| please)*\W*$", re.I)
 _BACK_PAGE = re.compile(_POLITE + r"(?:go )?(?:back|back a page|back to the (?:last|previous) page|to the previous page)(?: please)?\W*$", re.I)
 _OPEN = re.compile(_POLITE + r"(?:open|go to|click(?: on)?|switch to|take me to|bring up|pull up)(?: up)? (?:the |my )?(.{2,60}?)(?: (?:tab|page|link|section|project))?(?: please| for me)*\W*$", re.I)
 _ACTS = re.compile(r"\b(start|claim|join|leave|submit|post|send|delete|remove|drop|approve|merge|publish|buy|pay|sign|log ?(in|out)|accept|invite|vote)\b", re.I)
@@ -60,13 +60,17 @@ _WORK = re.compile(r"\bwhat'?s (open|new)\b.*\b(stationhouse|project|today|for m
 _START = re.compile(r"\b(walk|guide|take|lead) me (around|through (stationhouse|the (site|platform|website)|.*\bstep by step|(how to )?(start|claim|find|pick|get|choos)\w*\b.*\btask))|\b(a|the) tour\b|\bshow me (around|the way|step by step|how to (start|claim|find|pick|get|choose)\b.*\btask)|\bstep by step\b.*\btask", re.I)
 _SUGGEST = re.compile(r"\b(suggest|recommend|pick|choose|give me|find me|find a|look for|looking for|match me)\b.*\b(tasks?|something to (do|work on)|projects?)\b"
                       r"|\b(which|what) (tasks?|projects?)\b.*\b(for me|i (do|try|start|pick|take|like)|fits?|suits?|good|best)\b"
-                      r"|\bwhat (can|should|could) i (work on|do( today| on stationhouse)?\W*$)|\b(any|need an?|need some|want an?) tasks?\b", re.I)
+                      r"|\bwhat (can|should|could) i (work on|do( today| on stationhouse)?\W*$)|\b(any|need an?|need some|want an?) tasks?\b"
+                      r"|\bwhat\b.*\b(i (should |could |can )?|to )work on\b|\b(anything|something) for (me|someone|a beginner)\b|\btasks? (that )?i (could|can|should|would|might)\b"
+                      r"|\bpick (something|one) for me\b|\bwhat('s| is| are) (a |the |some )?(good|best|easy|easiest)\b.*\btasks?\b"
+                      r"|\btasks\b.*\b(for (beginners|me|someone)|(match|fit|suit)\w* (me|my))\b|\bwhich tasks? to\b|^\W*(can you )?(recommend|suggest) (something|anything)\W*$"
+                      r"|\bi('d| would) like to (do|work on|try) something\b|\b(start|get started) contributing\b|\bsomething (easy|small|quick|short|simple)\b.*\b(start|do|work)\b", re.I)
 _ABOUT_ME = re.compile(r"\bi('m| am) (interested|into|good|new|a |bad|better|free|studying|learning)|\bi (like|love|enjoy|want to learn|know|prefer|have|only have|study)\b|\b(minutes?|hours?|beginner|easy|quick|short)\b|\babout \w+", re.I)
 _CHANGED = re.compile(r"\b(change|update|forget|reset)\b.*\b(my interests|about me|what i (like|said|told you))\b", re.I)
 _PICKED = re.compile(r"\b(first|second|that|other|this) (one|task)\b|\btell me more\b", re.I)
 _HELP = re.compile(r"^\W*(jarvis\W+)?(what can you do|what do you do|what can you help( me)? with|help( me)?|(hi|hey|hello)( there)?( jarvis)?)\W*$", re.I)
 _YES = re.compile(r"^\W*(yes|yeah|yep|sure|ok(ay)?|please|go ahead|show me|take me there|open it)(\W+(please|show me|take me there|open it|the (first|second) one|sure))*\W*$", re.I)
-_DESIGN = re.compile(r"\b(help|walk|guide|coach|let'?s|start|continue)\b.*\bdesign(ing)?\b", re.I)
+_DESIGN = re.compile(r"\bi('d| would)? (want|need|like) to design\b|\b(help|walk|guide|coach|let'?s|start|continue)\b.*\bdesign(ing)?\b", re.I)
 _REVIEW = re.compile(r"\b(help|walk|guide|coach|let'?s|start)\b.*\breview(ing)?\b", re.I)
 _NEXT = re.compile(r"^\W*(ok(ay)?\W+)?(next|next (step|one|question)|done|i'?m done|move on|skip( it| this)?|got it)\W*$", re.I)
 _BACK = re.compile(r"^\W*(go )?back\W*$|^\W*previous\W*(step|one)?\W*$", re.I)
@@ -201,6 +205,9 @@ class Companion:
         self.overlay = desktop.Helper("overlay.ps1")
         self.worker = desktop.Helper("worker.ps1")
         self.controls = desktop.Helper("controls.ps1")
+        self.bar = desktop.Helper("type.ps1")
+        self.bar.patient()
+        self.front: int | None = None  # the window they were in when they started typing
         self.scanning, self.address = threading.Lock(), ""
         self.pool = concurrent.futures.ThreadPoolExecutor(2)
         self.tasks: dict = {}  # tasks already looked up, or on their way
@@ -223,7 +230,7 @@ class Companion:
         self.picks: list = []  # tasks it suggested: (project id, row)
         self.offered = False
         self.aside = False  # answering a question in the middle of a guide
-        self.learned = threading.Event()
+        self.learned, self.typing = threading.Event(), threading.Lock()
         self.interrupt, self.barged = Interrupt(), False
         self.lines: list = []  # what the last look read
         self.marked: dict | None = None  # the box on the screen now
@@ -280,6 +287,33 @@ class Companion:
             self.rest()
         else:
             self.show("ready", "Listening again")
+
+    def type(self) -> None:
+        """The typing key: open the bar, even when the microphone is off."""
+        threading.Thread(target=self._typed, daemon=True).start()
+
+    def _typed(self) -> None:
+        if not self.typing.acquire(blocking=False):  # the bar is already open
+            return
+        try:
+            self.stop.set()
+            self.front = self.desktop.front_handle()
+            if not self.busy.is_set():
+                self.glance()
+            self.desktop.let_front(self.bar.process.pid)
+            text = self.bar.ask(do="type").get("text", "").strip()
+            until = time.monotonic() + 10
+            while self.busy.is_set() and time.monotonic() < until:
+                time.sleep(0.05)
+            if text and not self.busy.is_set():
+                self.busy.set()
+                self.heard.put(text)
+            else:
+                self.early, self.front = None, None
+        except (OSError, ValueError) as e:
+            print(f"typing: {e}", file=sys.stderr)
+        finally:
+            self.typing.release()
 
     def listen(self) -> None:
         import numpy as np
@@ -358,7 +392,7 @@ class Companion:
         self.show("thinking", "Waking up")
         self.jarvis.warm()
         keys: queue.Queue = queue.Queue()
-        threading.Thread(target=self.desktop.pause_key, args=(self.toggle, keys.put), daemon=True).start()
+        threading.Thread(target=self.desktop.pause_key, args=(self.toggle, keys.put, self.type), daemon=True).start()
         self.key = keys.get(timeout=10)
         print(f"pause key: {self.key}", file=sys.stderr)
         if self.key is None:  # never listen without a way to switch it off
@@ -374,8 +408,8 @@ class Companion:
             self.stop.clear()
             self.added = ""
             try:
-                text = self.jarvis.words(sound)
-                while _UNFINISHED.search(text) and self._more():
+                text = sound if isinstance(sound, str) else self.jarvis.words(sound)
+                while not isinstance(sound, str) and _UNFINISHED.search(text) and self._more():
                     text, self.added = f"{text} {self.added}", ""
                     self.stop.clear()
                 if self.stop.is_set() and not self.added:  # they said stop instead of going on
@@ -390,6 +424,7 @@ class Companion:
                 self.overlay.send(state="ready", label="Something went wrong. Try again", unmark=True)
             finally:
                 self.busy.clear()
+                self.front = None
                 self.turn += 1
                 threading.Thread(target=self._fade, args=(self.turn,), daemon=True).start()
 
@@ -493,7 +528,7 @@ class Companion:
 
         def ask():
             try:
-                out.put(self.controls.ask(window=self.desktop.front_handle(), **what))
+                out.put(self.controls.ask(window=self.front or self.desktop.front_handle(), **what))
             except (OSError, ValueError) as e:
                 print(f"moving: {e}", file=sys.stderr)
                 out.put({})
@@ -971,7 +1006,7 @@ class Companion:
 
         def ask():
             try:
-                out.put(self.controls.ask(window=self.desktop.front_handle()))
+                out.put(self.controls.ask(window=self.front or self.desktop.front_handle()))
             except (OSError, ValueError) as e:
                 print(f"buttons: {e}", file=sys.stderr)
                 out.put({})

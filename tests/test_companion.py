@@ -62,6 +62,9 @@ class Desk:
             def __init__(self, script):
                 pass
 
+            def patient(self):
+                pass
+
             def send(self, **m):
                 desk.shown.append(m)
 
@@ -69,6 +72,8 @@ class Desk:
                 desk.asked.append(m.get("do"))
                 if m.get("do") == "read":
                     return {"lines": [*desk.lines, ["word " * 30, 0, .5, 1, 1]] if desk.much else desk.lines}
+                if m.get("do") == "type":
+                    return {"text": desk.typed}
                 if "window" in m:
                     return {"controls": desk.buttons, "address": desk.address}
                 if m.get("do") == "speak":
@@ -79,10 +84,13 @@ class Desk:
                     Path(m["to"]).write_bytes(b"jpg")
                 return {"ok": True}
         self.Helper, self.much, self.lines = Helper, True, LINES
-        self.buttons, self.address = [], ""
+        self.buttons, self.address, self.typed = [], "", ""
 
     def click_through(self, pid):
         return 6
+
+    def let_front(self, pid):
+        pass
 
     def front_handle(self):
         return 7
@@ -206,7 +214,7 @@ def test_app_names():
 
 
 def test_scripts_never_send_or_click():
-    text = " ".join((Path(desktop.__file__).parent / "windows" / f).read_text() for f in ("overlay.ps1", "worker.ps1", "controls.ps1"))
+    text = " ".join((Path(desktop.__file__).parent / "windows" / f).read_text() for f in ("overlay.ps1", "worker.ps1", "controls.ps1", "type.ps1"))
     assert not re.search(r"SendKeys|mouse_event|Invoke-WebRequest|WebClient|https://", text)
     controls = (Path(desktop.__file__).parent / "windows" / "controls.ps1").read_text()
     assert not re.search(r"SetValue|SetFocus|TogglePattern|ExpandCollapse", controls)
@@ -515,7 +523,7 @@ def test_it_never_listens_without_a_pause_key():
     model.warm = lambda: None
     c._learn = lambda: None
     c.listen = lambda: pytest.fail("listened")
-    desk.pause_key = lambda pressed, chosen: chosen(None)
+    desk.pause_key = lambda pressed, chosen, typed: chosen(None)
     desk.escape_twice = lambda *a: None
     c.run()
     assert desk.shown[-1]["state"] == "paused"
@@ -590,27 +598,11 @@ def test_the_box_moves_with_the_page_and_goes_when_its_words_do(monkeypatch):
     assert [m for m in desk.shown if "mark" in m or "unmark" in m][-2:] == [{"mark": {"x": .7, "y": .2, "w": .1, "h": .03}}, {"unmark": True}]
 
 
-ROUTES = {
-    "answer": ["What is a control?", "Can you explain this page to me?", "What am I looking at?", "Why does this matter?", "I'm confused, where should I begin?",
-               "How does fine-tuning work?", "Is this task hard?", "What's the difference between a control and a baseline?", "Can you summarize this?",
-               "Tell me about this project", "What do I do next?", "How do I join a project?", "Who is working on this?", "What does LoRA mean?",
-               "Can you help me understand this chart?", "Is this result real?", "What happens if I press this?", "I don't understand this part",
-               "Do you think this is a good experiment?", "How long will this take me?", "Go over the results with me", "What's this button do?",
-               "I want to know what this study found", "Can you show me what this means?", "Give me an example of a control", "Take me through this chart",
-               "What did they find?", "Help me understand this task", "Can you review what this says?", "Is my design any good?", "What's the point of this?"],
-    "suggest": ["Can you suggest specific tasks for me?", "What should I work on?", "What can I do?", "Can you recommend a project?", "Find me something to work on",
-                "I'm looking for a task", "Which task is good for a beginner?", "Help me pick a task", "What task fits me?", "Give me a task",
-                "Do you have any tasks for me?", "I need a task", "What tasks would be good for me?", "Can you find a task that I would like?"],
-    "walk": ["Show me around", "Walk me through starting a task", "Show me how to claim a task", "Can you give me a tour?", "Guide me through this step by step",
-             "Walk me through how to start a task"],
-    "design": ["Help me design an experiment", "Let's design something", "Walk me through designing an experiment"],
-    "review": ["Help me review this pull request", "Let's start a review"],
-    "help": ["What can you do?", "Help", "Hey Jarvis", "What can you help me with?", "Hello"],
-    "today": ["What's open on Stationhouse?", "Where was I?"],
-}
+ROUTES = [(part.split("\n")[0], s) for part in Path(__file__).with_name("everyday_words.txt").read_text().strip()[2:].split("\n\n# ")
+          for s in part.split("\n")[1:]]
 
 
-@pytest.mark.parametrize("route,say", [(r, s) for r, all_ in ROUTES.items() for s in all_])
+@pytest.mark.parametrize("route,say", ROUTES)
 def test_everyday_words_go_to_the_right_place(monkeypatch, route, say):
     c, _, _ = jarvis("ok.")
     went = []
@@ -623,3 +615,14 @@ def test_everyday_words_go_to_the_right_place(monkeypatch, route, say):
     monkeypatch.setattr(c, "welcome", lambda again=False: went.append("help"))
     c.hear(say)
     assert went == [route]
+
+
+def test_typing_works_with_the_microphone_off():
+    c, desk, model = jarvis("ok.")
+    c.paused, desk.typed = True, "What is a control?"
+    c._typed()
+    assert c.heard.get_nowait() == "What is a control?" and c.busy.is_set() and c.front == 7
+    c.busy.clear()
+    desk.typed = ""  # Esc
+    c._typed()
+    assert c.heard.empty() and not c.busy.is_set() and c.front is None
