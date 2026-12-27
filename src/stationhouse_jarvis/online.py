@@ -142,3 +142,8 @@ class Thinker:
 
     def choose(self, messages: list, form: dict, limit: int = 80) -> dict:
         return (self.online if self.online.on else self.here).choose(messages, form, limit)
+
+    def prime(self, messages: list) -> None:
+        """Only the model on this computer gains from reading ahead."""
+        if not self.online.on:
+            self.here.prime(messages)

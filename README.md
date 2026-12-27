@@ -187,6 +187,8 @@ uv pip install ".[voice]"
 
 With `--graphics`, the model runs on a laptop's built-in graphics chip, in a private copy of Ollama that closes with Jarvis. On the laptop described above, answers from `qwen3.5:4b` started 2 to 3 times sooner this way.
 
+**Reading ahead.** Jarvis lets the model read the screen while someone is still talking. With `qwen3.5:4b` on four processor cores under Linux, once the screen had been read, the first word of the model's answer to a short question took a median of 0.5 seconds instead of 5.0 (three made-up screens of about 1,800 tokens). With the text of a long task added to the question it took 5.0 instead of 9.1. This has not been measured on a laptop.
+
 **Memory.** Ollama keeps a copy of earlier prompts, up to 8 GB of them. With `qwen3.5:4b`, ten different prompts raised the model's memory from 3.7 GB to 5.9 GB in a test on Linux without a graphics chip. The private copy that `--graphics` starts has this turned off, and stayed at 3.8 GB in the same test, with no loss of speed. Without `--graphics`, the same can be done by setting `LLAMA_ARG_CACHE_RAM` to `0` for Ollama. When there is still too little memory, Jarvis quotes the task or the project's own words instead of thinking, and matches tasks by their words.
 
 There is no window and no button. A small light at the top of the screen shows that Jarvis is on. Someone speaks, the edges of the screen glow while Jarvis listens and thinks, and the answer is spoken and shown under the light. When the answer is about something on the screen, a box appears around it and glides to the next thing. The drawing lets every click through to the app below.

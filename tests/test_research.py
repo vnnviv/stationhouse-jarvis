@@ -71,6 +71,20 @@ def test_quotes_are_the_sources_own_words_with_a_link(session):
     assert "Yes, I think it does" in session.jarvis.sent[1][1]["content"]
 
 
+def test_what_every_check_starts_with_is_read_ahead_once(session):
+    """Each check has to go on exactly from what was read, or reading ahead saves nothing."""
+    read = []
+    session.jarvis.prime = read.append
+    session.start(QUESTION)
+    session.reply(0, "Small ones")
+    session.reply(1, "Yes, I think it does")
+    session.look(True, wait=True)
+    checks = [m for m in session.jarvis.sent if "<sentence>" in m[-1]["content"]]
+    assert len(read) == 1 and len(checks) > 1
+    (rules, start), = read
+    assert all(m[0] == rules and m[1]["content"].startswith(start["content"] + "<sentence>") for m in checks) and "Small ones" in start["content"]
+
+
 def test_a_number_that_is_not_in_the_quote_is_not_an_answer():
     quotes = [{"source": 0, "quote": "It changed 40 of 100 replies."}, {"source": 1, "quote": "It changed nothing in replies."}]
     raw = {"answer": [{"text": "It changed 40 of 100 replies.", "from": [1]}, {"text": "It changed 90% of replies.", "from": [1]}, {"text": "Models are smart.", "from": [2]}, {"text": "No source.", "from": []}],
