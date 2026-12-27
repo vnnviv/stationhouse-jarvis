@@ -21,7 +21,7 @@ from . import library, platform, web_sources
 EXPECT = "Before we look: what do you expect the answer to be, and why?"
 NEXT = ("What would change your mind about this?", "What else could explain it?", "What would you expect to see if you were wrong?")
 LOST = ("What would you look for next?", "Where did you hear about this first?", "What would count as evidence for you here?")
-MOST_SOURCES, MOST_JUDGED, MOST_AT_ONCE, MOST_PICKED = 8, 6, 14, 14
+MOST_SOURCES, MOST_JUDGED, MOST_AT_ONCE, MOST_PICKED, MOST_FOLLOWED = 8, 6, 14, 14, 4
 
 ASK = """You help someone new to AI research sharpen their own question. Give one short question back, under 16 words, in everyday words, that only
 they can answer: which case they mean, or what a vague word in their question means to them.
@@ -361,11 +361,11 @@ class Session:
         self.turn += 1  # work for an earlier question stops counting
         self.step, self.question, self.asks, self.searches, self.web = "empty", "", [], [], None
         self.sources, self.quotes, self.result, self.trouble, self.doing, self.error = [], [], None, [], "", ""
-        self.notes, self.saved, self.found = [], "", []
+        self.notes, self.saved, self.found, self.followed = [], "", [], None
 
     def state(self) -> dict:
         with self.lock:
-            return {k: getattr(self, k) for k in ("step", "question", "asks", "searches", "web", "quotes", "result", "trouble", "doing", "error", "notes", "saved", "changes")} | {
+            return {k: getattr(self, k) for k in ("step", "question", "asks", "searches", "web", "quotes", "result", "trouble", "doing", "error", "notes", "saved", "followed", "changes")} | {
                 "thinks": getattr(self.jarvis, "where", ""), "sources": [{k: s.get(k, "") for k in ("where", "title", "url", "date", "about")} for s in self.sources]}
 
     def _set(self, turn: int, **what) -> bool:
@@ -420,7 +420,7 @@ class Session:
             clean = [" ".join(str(s).split())[:120] for s in (searches or []) if str(s).strip()][:2]
             self.turn += 1
             turn = self.turn
-            self._set(turn, step="looking", web=bool(web), searches=clean or self.searches, error="", trouble=[], quotes=[], result=None, sources=[], saved="",
+            self._set(turn, step="looking", web=bool(web), searches=clean or self.searches, error="", trouble=[], quotes=[], result=None, sources=[], saved="", followed=None,
                       found=[s for s in self.found if s.get("asked")], doing="Searching Stationhouse and the web" if web else "Searching Stationhouse")
         job = threading.Thread(target=self._look, args=(turn, bool(web)), daemon=True)
         job.start()
@@ -441,7 +441,7 @@ class Session:
                 return self.state()
             self.turn += 1
             turn = self.turn
-            self._set(turn, step="looking", doing="Reading your page", error="", saved="")
+            self._set(turn, step="looking", doing="Reading your page", error="", saved="", followed=None)
         job = threading.Thread(target=self._weigh, args=(turn,), daemon=True)
         job.start()
         if wait:
@@ -533,6 +533,63 @@ class Session:
         except Exception as e:
             print(f"weighing: {type(e).__name__}: {e}", file=sys.stderr)
             self._set(turn, step="ready", doing="", error="I couldn't sum this up. The sources are listed below, and you can read them yourself.")
+
+    def follow(self, number: int, later: bool, wait: bool = False) -> dict:
+        """Look at the papers that cite a source, or at the ones it cites, and add what they say about the question."""
+        with self.lock:
+            if self.step != "ready" or not 0 <= number < len(self.sources):
+                raise ValueError("no source to follow")
+            self.turn += 1
+            turn = self.turn
+            self._set(turn, step="looking", followed=None, doing="Finding later papers that cite it" if later else "Finding the papers it builds on")
+        job = threading.Thread(target=self._follow, args=(turn, self.sources[number], later), daemon=True)
+        job.start()
+        if wait:
+            job.join()
+        return self.state()
+
+    def _follow(self, turn: int, source: dict, later: bool) -> None:
+        what = {"title": source["title"], "later": later, "looked": 0, "first": 0, "added": 0, "top": "", "why": ""}
+        try:
+            rows = [r for r in web_sources.related(source, later) if not r["retracted"]]
+            what |= {"looked": len(rows), "top": f"{rows[0]['title']} ({rows[0]['date']})" if rows else ""}
+            seen = {re.sub(r"\W", "", s["title"]).lower() for s in self.sources}
+            link_to = "cites" if later else "is cited by"
+            rows = [{**r, "about": f"{r['about']}, {link_to} \u201c{source['title'][:80]}\u201d"} for r in rows if re.sub(r"\W", "", r["title"]).lower() not in seen]
+            passed: list = []
+            sources, lines = shortlist(self.question, rows, passed=passed)
+            if passed and self._set(turn, doing="Choosing what to read") and pick(self.jarvis, self.question, passed):
+                sources, lines = shortlist(self.question, rows)
+            idea = next((a["said"] for a in self.asks if a["ask"] == EXPECT), "")
+            told = " ".join(a["said"] for a in self.asks if a["ask"] != EXPECT)[:500]
+            quotes: list = []
+            for at, (n, line) in enumerate(lines[:MOST_FOLLOWED], 1):
+                if not self._set(turn, doing=f"Checking sentence {at} of {min(len(lines), MOST_FOLLOWED)}"):
+                    return
+                helps, fit = self._judge([(f"{sources[n]['where']}: {sources[n]['title'][:60]}", line)], idea, told)[0]
+                if is_answer(line, helps, self.question):
+                    quotes.append((sources[n], {"quote": line, "direct": True, "fit": fit, "link": link(sources[n]["url"], line)}))
+            with self.lock:
+                if turn != self.turn:
+                    return
+                what |= {"first": len(self.quotes), "added": len(quotes)}
+                for s, q in quotes:
+                    if s not in self.sources:
+                        self.sources = [*self.sources, s]
+                    self.quotes = [*self.quotes, {**q, "source": self.sources.index(s)}]
+                if quotes:
+                    self.found, self.saved = [*self.found, *(s for s, _ in quotes)], ""
+                    if self.result:  # the summary was written before these came
+                        self.result = {**self.result, "alone": False}
+        except web_sources.WebError as e:
+            what["why"] = str(e)
+        except (OSError, platform.StationhouseError) as e:
+            print(f"following: {e}", file=sys.stderr)
+            what["why"] = str(e) if isinstance(e, platform.ModelProblem) else "The local model isn't answering."
+        except Exception as e:
+            print(f"following: {type(e).__name__}: {e}", file=sys.stderr)
+            what["why"] = "Something went wrong while I looked."
+        self._set(turn, step="ready", doing="", followed=what)
 
     def _checking(self, idea: str, told: str = "", rest: str = "") -> list:
         """What the model is sent to check sentences. The part that is the same for all of them comes first."""

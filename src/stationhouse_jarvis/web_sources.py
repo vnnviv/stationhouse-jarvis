@@ -95,11 +95,18 @@ def _clean(text: str) -> str:
 # ---- the places to look
 
 def papers(words: str, most: int = 6) -> list:
-    """Research papers and preprints, with their abstracts, from OpenAlex. It allows a number of searches a day without a key, and ten times as many with a free one."""
+    """Research papers and preprints, with their abstracts, from OpenAlex."""
+    return _works(search=words, per_page=most)
+
+
+def _openalex(path: str, **what) -> dict:
+    """It allows a number of searches a day without a key, and ten times as many with a free one."""
     key = os.environ.get("OPENALEX_KEY")
-    data = _json("https://api.openalex.org/works", search=words, per_page=most,
-                 select="doi,display_name,publication_year,abstract_inverted_index,primary_location,cited_by_count,is_retracted",
-                 headers={"Authorization": f"Bearer {key}"} if key else None)
+    return _json("https://api.openalex.org/works" + path, **what, headers={"Authorization": f"Bearer {key}"} if key else None)
+
+
+def _works(**what) -> list:
+    data = _openalex("", select="id,doi,display_name,publication_year,abstract_inverted_index,primary_location,cited_by_count,is_retracted", **what)
     out = []
     for w in data.get("results") or []:
         order = sorted((at, word) for word, spots in (w.get("abstract_inverted_index") or {}).items() for at in spots)
@@ -109,8 +116,27 @@ def papers(words: str, most: int = 6) -> list:
             continue
         facts = ["retracted" if w.get("is_retracted") else "", "" if place.get("is_published") else "may not be peer reviewed", f"cited {w.get('cited_by_count') or 0} times"]
         out.append({"where": "Paper", "title": _clean(w.get("display_name")), "url": url, "date": str(w.get("publication_year") or ""),
-                    "about": ", ".join(filter(None, facts)), "text": _clean(re.sub(r"\$\$|\\(?=%)", "", " ".join(word for _, word in order))), "retracted": bool(w.get("is_retracted"))})
+                    "about": ", ".join(filter(None, facts)), "text": _clean(re.sub(r"\$\$|\\(?=%)", "", " ".join(word for _, word in order))), "retracted": bool(w.get("is_retracted")), "id": str(w.get("id") or "").rsplit("/", 1)[-1]})
     return out
+
+
+def related(source: dict, later: bool, most: int = 25) -> list:
+    """The papers that cite this one, or the ones it cites, the most cited first."""
+    name = source.get("id") or ""
+    if not re.fullmatch(r"W\d+", name):
+        url = source.get("url", "")
+        if m := _ARXIV.search(url):
+            name = f"doi:10.48550/arxiv.{m[1] or m[2]}"
+        elif m := re.match(r"https://(?:dx\.)?doi\.org/(10\.\S+)", url):
+            name = f"doi:{m[1]}"
+        else:
+            raise WebError("I can only follow research papers, and this isn't one I can look up.")
+    work = _openalex("/" + urllib.parse.quote(name, safe=":/"), select="id,referenced_works")
+    short = lambda i: str(i or "").rsplit("/", 1)[-1]  # noqa: E731
+    if later:
+        return _works(filter=f"cites:{short(work.get('id'))}", sort="cited_by_count:desc", per_page=most)
+    cited = [short(i) for i in work.get("referenced_works") or []][:100]  # as many as one request may name
+    return _works(filter="openalex:" + "|".join(cited), sort="cited_by_count:desc", per_page=most) if cited else []
 
 
 _arxiv_turn, _arxiv_last = threading.Lock(), [0.0]
@@ -250,9 +276,12 @@ def page(url: str, most: int = 60_000) -> dict:
     return {"where": "Website", "title": name or host, "url": url, "date": "", "about": host, "text": text[:most]}
 
 
+_ARXIV = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})|10\.48550/arxiv\.(\d{4}\.\d{4,5})", re.I)
+
+
 def whole_paper(url: str) -> str:
     """All of a paper, where it can be read as a web page. arXiv has one for most papers since the end of 2023."""
-    if not (m := re.search(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})|10\.48550/arxiv\.(\d{4}\.\d{4,5})", url, re.I)):
+    if not (m := _ARXIV.search(url)):
         raise WebError("I can only read whole papers that are on arXiv, and this one isn't.")
     try:
         return page(f"https://arxiv.org/html/{m[1] or m[2]}", 200_000)["text"]

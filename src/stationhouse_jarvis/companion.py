@@ -124,6 +124,10 @@ _RESEARCH_PAGE = re.compile(_POLITE + r"(?:open|show(?: me)?|go to|bring up)\b.*
 _THIS_SOURCE = re.compile(_POLITE + r"(?:open|show(?: me)?|take me to) (?:it|this|that|(?:the|its|this|that) (?:source|page|paper|article|quote))(?: please)?\W*$", re.I)
 _REPEAT = re.compile(_POLITE + r"(?:(?:say|read) (?:it|this|that|(?:the|this|that) quote)(?: (?:once more|again))?|repeat(?: (?:it|this|that))?|again|once more)(?: please)?\W*$", re.I)
 _QUOTES = re.compile(_POLITE + r"(?:read|hear|go through|show)(?: me)?(?: all)?(?: of)? (?:the |them|those )(?:quotes?|sources?|evidence)?\W*$", re.I)
+_FOLLOW = re.compile(r"^\W*(?:jarvis\W+)?(?:(?:can|could) you |please )*(?:who|what|which|has|have|did|does|is there|are there|any|find|show|get|look|search|follow)\b.*?"
+                     r"(?:(?P<later>\bcit(?:es|ed|ing) (?:it|this|that)\b|\bcame after\b|\b(?:newer|later|more recent) (?:papers?|work|stud(?:y|ies)|research)\b|\bfollow(?:ed)?[ -]up on (?:it|this|that)\b|\b(?:repeated|replicated|confirmed) (?:it|this|that)\b"
+                     r"|\b(?:it|this|that) (?:been )?(?:repeated|replicated|confirmed)\b)"
+                     r"|(?P<before>\b(?:it|this|that|paper) (?:is |was )?(?:builds?|built|based) on\b|\b(?:is|was) (?:it|this|that) (?:built|based) on\b|\bcame before\b|\bearlier (?:papers?|work|stud(?:y|ies)|research)\b|\bdoes (?:it|(?:this|that|the)(?: paper)?) cite\b|\bits references\b))", re.I)
 _SETUP = re.compile(r"\b(set ?up|get|download|install|finish) (your|jarvis'?s?) (own )?(ai|a\.i\.|model|brain)\b", re.I)
 _NO = re.compile(r"^\W*(no|nope|nah|don'?t|do not|leave it|not now|discard)\b", re.I)
 _ONLY = re.compile(r"\b(only|just) stationhouse\b|\bstationhouse only\b", re.I)
@@ -324,6 +328,7 @@ class Companion:
         self.library = self.session.shelf if self.session else library.Library()
         self.waiting = ""  # what the next words answer: a question, the web, or saving
         self.quote = -1  # which quote they are going through
+        self.unread = 0  # which quote to start with when they say yes
         self.skipped: set = set()  # questions they passed on in this session
         self.left = -1  # the session they stopped talking to
         self.following = False  # whether spoken words belong to the research session
@@ -1351,7 +1356,7 @@ class Companion:
         if self.waiting == "quotes":
             self.waiting = ""
             if _YES.match(text):
-                self.read_quote(0)
+                self.read_quote(self.unread)
                 return True
             if _NO.match(text) and len(text.split()) < 5:
                 self.say("Okay. What do you think so far? Just talk, and I'll note it in your words.", None)
@@ -1383,6 +1388,9 @@ class Companion:
             s.write([n["text"] for n in s.notes[:-1]])
             self.say("Removed your last note." if s.notes else "Your notes are empty now.", None)
             self.rest()
+            return True
+        if (m := _FOLLOW.match(text)) and len(text.split()) < 16:
+            self.follow(bool(m["later"]))
             return True
         if (m := _LOOK_UP.match(text)) and not re.match(r"(at|like|here)\b", m["q"], re.I):
             self.look_up(bool(s.web), [m["q"]])
@@ -1441,6 +1449,38 @@ class Companion:
                 self.say(f"{e} Say, open it, to read it yourself.", None)
                 return self.rest()
         self.say("I've read all of it. Ask me about it, for example how many models they tested, what they compared with, or what they say its limits are.", None)
+        self.rest()
+
+    def follow(self, later: bool) -> None:
+        """Look at what came after the paper they are on, or before it."""
+        s, source = self.session, self._source_now()
+        if source and source["where"] != "Paper":
+            source = next((x for x in s.sources if x["where"] == "Paper"), None)
+        if source is None:
+            self.say("There's no research paper here to follow yet. Ask me a research question first.", None)
+            return self.rest()
+        s.follow(s.sources.index(source), later)
+        turn, shown, until = s.turn, "", time.monotonic() + 300
+        self.say(f"I'm looking for {'later papers that cite' if later else 'the papers behind'} {source['title'].rstrip('.')}. Only the paper's name leaves your computer.", None)
+        while s.step == "looking" and s.turn == turn and not self.stop.is_set() and time.monotonic() < until:
+            if s.doing != shown:
+                shown = s.doing
+                self.show("thinking", shown)
+            time.sleep(0.2)
+        got = s.followed
+        if self.stop.is_set() or s.step != "ready" or s.turn != turn or not got:
+            return self.rest()
+        kind = "later papers that cite it" if later else "papers it cites"
+        if got["why"]:
+            self.say(f"I couldn't do that. {got['why']}", None)
+        elif not got["looked"]:
+            self.say("OpenAlex lists no papers that cite it with an abstract I can read. It may be too new." if later else "OpenAlex doesn't list what it cites.", None)
+        elif not got["added"]:
+            self.say(f"I looked at {got['looked']} {kind}. I found no sentence in their abstracts that answers your question. The most cited one is {got['top']}.", None)
+        else:
+            self.unread, self.waiting, n = got["first"], "quotes", got["added"]
+            self.say(f"I looked at {got['looked']} {kind}, and {n} {'sentence speaks' if n == 1 else 'sentences speak'} to your question. "
+                     f"{'It is' if n == 1 else 'They start at'} quote {got['first'] + 1}. Shall I read it?", None)
         self.rest()
 
     def _study(self, question: str) -> list:
@@ -1513,7 +1553,7 @@ class Companion:
 
     def look_up(self, web: bool, searches: list | None = None) -> None:
         """Search and say what is going on meanwhile, then what came back, and hand the thinking to them."""
-        s, self.waiting, self.quote = self.session, "", -1
+        s, self.waiting, self.quote, self.unread = self.session, "", -1, 0
         self.overlay.send(unlist=True)
         self.show("thinking", "Searching")
         s.look(web, searches)

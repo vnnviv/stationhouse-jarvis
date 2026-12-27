@@ -241,6 +241,8 @@ def in_session(session: research.Session, what: dict) -> dict:
         return session.look(what["web"] is True, what.get("searches"))
     if do == "page":
         return session.add_page(str(what["url"]))
+    if do == "follow":
+        return session.follow(int(what["number"]), what["later"] is True)
     if do == "think":
         return session.think(str(what["said"]))
     if do == "push":

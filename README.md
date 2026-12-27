@@ -149,6 +149,7 @@ Jarvis says what it is doing while it searches, and says when it is the contribu
 More things to say during a session:
 
 - **A follow-up**, such as "what was the sample size in that one?". It is answered from the quotes and the source, not from the screen.
+- **"Who cites this?" and "What does it build on?"** Jarvis looks at up to 25 papers that cite the one they are on, or that it cites. A sentence that answers the question is added as a quote, checked like the others.
 - **"Read the whole paper."** For papers on arXiv that have a web version, Jarvis reads all of it, and later answers use the parts that fit the question.
 - **"Continue my research."** Opens the last saved question with the contributor's notes, and offers to search again.
 
