@@ -12,9 +12,12 @@ import os
 import re
 import socket
 import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 AGENT = "stationhouse-jarvis/0.1 (open-source research helper)"
@@ -23,6 +26,14 @@ MAX_PAGE = 2_000_000
 
 class WebError(RuntimeError):
     """A problem with one web source, in plain words."""
+
+
+class Partly(WebError):
+    """One place didn't work and another one did. `rows` holds what that one found."""
+
+    def __init__(self, place: str, why: str, rows: list):
+        super().__init__(why)
+        self.place, self.rows = place, rows
 
 
 def _public(url: str) -> str:
@@ -41,7 +52,11 @@ def _public(url: str) -> str:
 
 class _Redirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return super().redirect_request(req, fp, code, msg, headers, _public(newurl))
+        new = super().redirect_request(req, fp, code, msg, headers, _public(newurl))
+        if new and new.host != req.host:  # a key is only for the site it was made for
+            for name in ("Authorization", "Api-key"):
+                new.remove_header(name)
+        return new
 
 
 def fetch(url: str, headers: dict | None = None, timeout: float = 10) -> tuple[str, str]:
@@ -54,6 +69,12 @@ def fetch(url: str, headers: dict | None = None, timeout: float = 10) -> tuple[s
             kind = r.headers.get_content_type()
             return kind, r.read(MAX_PAGE).decode(r.headers.get_content_charset() or "utf-8", "replace")
     except urllib.error.HTTPError as e:
+        try:
+            spent = e.code == 429 and b"daily_budget" in e.read(5000)  # how OpenAlex says it
+        except OSError:
+            spent = False
+        if spent:
+            raise WebError("Its free searches for today are used up. They come back at midnight UTC.") from None
         raise WebError("That site is busy. Try again in a minute." if e.code in (429, 503) else f"That site refused (error {e.code}).") from None
     except (OSError, LookupError, ValueError):
         raise WebError("That site didn't answer.") from None
@@ -74,9 +95,11 @@ def _clean(text: str) -> str:
 # ---- the places to look
 
 def papers(words: str, most: int = 6) -> list:
-    """Research papers and preprints, with their abstracts, from OpenAlex."""
+    """Research papers and preprints, with their abstracts, from OpenAlex. It allows a number of searches a day without a key, and ten times as many with a free one."""
+    key = os.environ.get("OPENALEX_KEY")
     data = _json("https://api.openalex.org/works", search=words, per_page=most,
-                 select="doi,display_name,publication_year,abstract_inverted_index,primary_location,cited_by_count,is_retracted")
+                 select="doi,display_name,publication_year,abstract_inverted_index,primary_location,cited_by_count,is_retracted",
+                 headers={"Authorization": f"Bearer {key}"} if key else None)
     out = []
     for w in data.get("results") or []:
         order = sorted((at, word) for word, spots in (w.get("abstract_inverted_index") or {}).items() for at in spots)
@@ -88,6 +111,57 @@ def papers(words: str, most: int = 6) -> list:
         out.append({"where": "Paper", "title": _clean(w.get("display_name")), "url": url, "date": str(w.get("publication_year") or ""),
                     "about": ", ".join(filter(None, facts)), "text": _clean(re.sub(r"\$\$|\\(?=%)", "", " ".join(word for _, word in order))), "retracted": bool(w.get("is_retracted"))})
     return out
+
+
+_arxiv_turn, _arxiv_last = threading.Lock(), [0.0]
+
+
+def arxiv(words: str, most: int = 6) -> list:
+    """Preprints from arXiv itself, most of them about computer science, physics and maths."""
+    terms = [f'all:"{w}"' for w in dict.fromkeys(re.findall(r"[^\W_]+(?:-[^\W_]+)*", words))][:8]
+    entries: list = []
+    for joined in (" AND ", " OR ") if len(terms) > 1 else (" AND ",) if terms else ():  # all of the words first
+        with _arxiv_turn:  # arXiv asks for three seconds between requests
+            time.sleep(max(0.0, _arxiv_last[0] + 3 - time.monotonic()))
+            try:
+                body = fetch("https://export.arxiv.org/api/query?" + urllib.parse.urlencode({"search_query": joined.join(terms), "max_results": most, "sortBy": "relevance"}))[1]
+            finally:
+                _arxiv_last[0] = time.monotonic()
+        try:
+            entries = ET.fromstring(body).findall("{*}entry")
+        except ET.ParseError:
+            raise WebError("That site sent an answer I can't read.") from None
+        if entries:
+            break
+    out = []
+    for e in entries:
+        say = lambda name: _clean(e.findtext("{*}" + name) or "")  # noqa: B023, E731
+        if not (m := re.search(r"arxiv\.org/abs/(.+?)(?:v\d+)?$", say("id"))) or not say("summary"):  # its errors come as an entry too
+            continue
+        gone = bool(re.search(r"\bwithdrawn\b", say("comment") + say("summary")[:200], re.I))
+        out.append({"where": "Paper", "title": say("title"), "url": f"https://arxiv.org/abs/{m[1]}", "date": say("published")[:4],
+                    "about": ("withdrawn, " if gone else "") + "may not be peer reviewed", "text": say("summary"), "retracted": gone})
+    return out
+
+
+def any_papers(words: str) -> list:
+    """Papers from OpenAlex, and from arXiv when OpenAlex has none or doesn't answer, so that one site can't leave someone without papers."""
+    trouble = None
+    try:
+        if found := papers(words):
+            return found
+    except WebError as e:
+        trouble = e
+    try:
+        found = arxiv(words)
+    except WebError as e:
+        if trouble:
+            raise WebError(f"{trouble} arXiv didn't work either.") from None
+        print(f"arXiv: {e}", file=sys.stderr)
+        return []
+    if trouble:
+        raise Partly("OpenAlex", f"{trouble} These papers come from arXiv only." if found else f"{trouble} arXiv had nothing for these words.", found)
+    return found
 
 
 def wikipedia(words: str, most: int = 3) -> list:
@@ -192,10 +266,13 @@ def look(words: str) -> tuple[list, list]:
 
     found, trouble = [], []
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        jobs = [(name, pool.submit(get, words)) for name, get in (("Papers", papers), ("Wikipedia", wikipedia), ("Web search", websites))]
+        jobs = [(name, pool.submit(get, words)) for name, get in (("Papers", any_papers), ("Wikipedia", wikipedia), ("Web search", websites))]
         for name, job in jobs:
             try:
                 got = job.result()
+            except Partly as e:
+                trouble.append(f"{e.place}: {e}")
+                got = e.rows
             except WebError as e:
                 trouble.append(f"{name}: {e}")
                 continue

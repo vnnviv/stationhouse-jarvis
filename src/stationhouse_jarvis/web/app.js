@@ -143,7 +143,7 @@ function researchPage(first) {
     return [el("h2", {}, "First, what do you think?"), el("p", { className: "quiet" }, "Skip any you like. Your answers help sort the evidence, and they stay in your notes as your own words."), boxes,
       el("section", {}, el("h2", {}, "Where may I look this time?"), el("p", {}, s.thinks ? `The search uses only these words. Change them if you like. Your question and answers also go to ${s.thinks}, because you turned the online model on.` : "For a web search, only these words leave your computer. Change them if you like."), el("div", { className: "row words" }, words),
         el("div", { className: "row" }, button("Stationhouse and the web", () => look(true), "main"), button("Stationhouse only", () => look(false))),
-        el("p", { className: "quiet" }, "The web means research papers (OpenAlex), Wikipedia, and websites (through Marginalia, or Hacker News when that is busy)."))];
+        el("p", { className: "quiet" }, "The web means research papers (OpenAlex, or arXiv when that is busy), Wikipedia, and websites (through Marginalia, or Hacker News when that is busy)."))];
   }
 
   function evidence() {

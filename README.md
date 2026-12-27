@@ -173,7 +173,8 @@ Some of this is enforced by the program and does not depend on the model:
 | Where it looks | What it gives |
 | --- | --- |
 | Stationhouse | Project pages, latest updates and findings. Reading lists and how-to parts are left out |
-| [OpenAlex](https://openalex.org) | Research papers and preprints, by abstract |
+| [OpenAlex](https://openalex.org) | Research papers and preprints, by abstract. It works without a key, up to a daily limit. A [free key](https://help.openalex.org/api/authentication/) raises that limit ten times, and can be set as `OPENALEX_KEY` |
+| [arXiv](https://arxiv.org) | Preprints, by abstract, used when OpenAlex finds nothing or its daily limit is used up |
 | [Wikipedia](https://www.wikipedia.org) | Background |
 | [Marginalia](https://marginalia-search.com) | Independent websites. Its shared key is often busy. A personal one can be set as `MARGINALIA_KEY` |
 | [Hacker News search](https://hn.algolia.com/api) | Web pages people shared there, used when Marginalia is busy |
