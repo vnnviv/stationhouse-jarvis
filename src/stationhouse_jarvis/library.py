@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from collections import Counter
 
 from . import platform
@@ -70,27 +71,63 @@ class Library:
     def __init__(self):
         self.pages: list = []  # (project title, what it is, text, its words)
         self.names: dict = {}  # words of a project's name to its title
+        self.links: dict = {}  # a project's title to its page
+        self.cards: list = []  # findings, each with a link
 
     def add(self, project: str, kind: str, text: str) -> None:
         for head, words in passages(_without_links(text)):
             self.pages.append((project, f"{kind}: {head}" if head else kind, words, Counter(_words(f"{head} {head} {kind} {words}"))))
 
+    def _findings(self, title: str, project: str) -> str:
+        cards = [c for c in platform.research(project)["items"] if c["finding"]]
+        self.cards += [{**c, "project": title} for c in cards if str(c.get("url", "")).startswith("https://")]
+        return "\n\n".join(c["finding"] for c in cards)
+
     def read(self, project: str, title: str) -> None:
         """Everything a project says about itself: its purpose and rules, its latest news and what it found."""
+        self.links[title] = f"https://stationhouse.ai/{project}"
         self.names[title] = set(_words(title)) | set(_words(project.replace("-", " ")))
         for kind, get in (("About", lambda: platform.about(project)),
                           ("Latest update", lambda: "{title}\n{text}".format(**(platform.latest_update(project)["update"] or {"title": "", "text": ""}))),
-                          ("Finding", lambda: "\n\n".join(c["finding"] for c in platform.research(project)["items"] if c["finding"]))):
+                          ("Finding", lambda: self._findings(title, project))):
             try:
                 self.add(title, kind, get())
             except platform.StationhouseError:
                 continue  # some projects have no updates or findings
 
+    def fill(self) -> None:
+        """Read every project."""
+        try:
+            for p in platform.projects()["items"]:
+                self.read(p["id"], p["title"])
+        except platform.StationhouseError as e:
+            print(f"reading Stationhouse: {e}", file=sys.stderr)
+
+    def look(self, question: str, most: int = 5) -> list:
+        """The same passages, as sources with a link. A finding links to its own write-up."""
+        ranked = [r for r in self._ranked(question, "") if r[2] != "Finding"]
+        want = set(_words(question))
+        cards = sorted(((len(want & set(_words(c["finding"]))), n) for n, c in enumerate(self.cards)), reverse=True)
+        found = [{"where": "Stationhouse", "title": f"{self.cards[n]['project']}: finding", "url": self.cards[n]["url"], "date": self.cards[n]["date"], "about": "a finding posted there",
+                  "text": self.cards[n]["finding"]} for hits, n in cards[:3] if hits > 1 or hits and len(want) < 3]
+        return found + [{"where": "Stationhouse", "title": f"{project}: {kind.split(': ', 1)[-1]}", "url": self.links.get(project, "https://stationhouse.ai/projects"),
+                 "date": "", "about": "written by the project", "text": text} for score, project, kind, text in ranked[:most] if score >= ranked[0][0] * 0.4]
+
     def find(self, question: str, here: str = "", most: int = 3, size: int = 1700) -> str:
         """The passages that share the most telling words with the question, or nothing when none really do."""
+        scored = self._ranked(question, here)
+        out, used = [], 0
+        for score, project, kind, text in scored[:most]:
+            if used + len(text) > size and out or score < scored[0][0] * 0.4:
+                break
+            out.append(f"[{project}, {kind}] {text}")
+            used += len(text)
+        return "\n".join(out)[:size + 200]
+
+    def _ranked(self, question: str, here: str) -> list:
         asked = set(_words(question))
         if not self.pages:
-            return ""
+            return []
         named = {t for t, n in self.names.items() if n & asked}
         kinds = [h for q, h in _KINDS if q.search(question)]
         if not named and here and re.search(r"\b(this|the) project\b|\b(does|is) it\b", question, re.I):
@@ -109,10 +146,4 @@ class Library:
             if score > 0:
                 scored.append((score * (1.3 if project == here else 1) / (1 + len(text) / 4000), project, kind, text))
         scored.sort(key=lambda s: -s[0])
-        out, used = [], 0
-        for score, project, kind, text in scored[:most]:
-            if used + len(text) > size and out or score < scored[0][0] * 0.4:
-                break
-            out.append(f"[{project}, {kind}] {text}")
-            used += len(text)
-        return "\n".join(out)[:size + 200]
+        return scored

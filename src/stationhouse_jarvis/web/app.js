@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const STOPS = [["find", "Find"], ["understand", "Understand"], ["design", "Design"], ["review", "Review and run"], ["findings", "Findings"]];
+const STOPS = [["research", "Research"], ["find", "Find"], ["understand", "Understand"], ["design", "Design"], ["review", "Review and run"], ["findings", "Findings"]];
 const STAGES = [
   ["Claim", "What do you expect to be true? Write one sentence that an experiment could prove wrong."],
   ["Unit and metric", "What single thing are you counting, how many of them, and what number will you report?"],
@@ -11,7 +11,8 @@ const STAGES = [
 ];
 const STATES = { open: "Open", claimed: "Claimed", doing: "In progress", in_review: "In review", completed: "Finished", proposed: "Proposed" };
 const store = { get: (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
-let project = store.get("project"), pageText = "", turn = 0;
+let project = store.get("project"), pageText = "", turn = 0, live = false, hasMic = false;
+const drafts = {}; // designs, kept until the page closes. Saving is always the person's choice.
 
 // Everything from Stationhouse is written by other people, so it only ever becomes text, never HTML.
 function el(tag, props = {}, ...kids) {
@@ -20,7 +21,7 @@ function el(tag, props = {}, ...kids) {
     if (k === "on") for (const [e, f] of Object.entries(v)) n.addEventListener(e, f);
     else if (k in n && k !== "list") n[k] = v; else n.setAttribute(k, v);
   }
-  n.append(...kids.flat().filter((x) => x != null && x !== false));
+  n.append(...kids.flat(Infinity).filter((x) => x != null && x !== false));
   return n;
 }
 const web = (u) => { try { return new URL(u).protocol === "https:" ? u : null; } catch { return null; } };
@@ -73,7 +74,125 @@ function card(t, action) {
     el("div", { className: "row" }, button(action, () => go("understand", project, t.task))));
 }
 
+// A button that writes down what is said. When Jarvis is already listening, there is no need for one.
+function mic(put) {
+  if (live) return el("span", { className: "quiet" }, "Jarvis is listening. Just talk.");
+  if (!hasMic) return null;
+  let rec = null; const note = el("span", { className: "quiet", role: "status" });
+  const b = button("Speak", async () => {
+    if (rec) { rec.stop(); return; }
+    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { note.textContent = "Your browser blocked the microphone. Allow it for this page, or type."; return; }
+    const parts = []; rec = new MediaRecorder(stream); rec.ondataavailable = (e) => parts.push(e.data);
+    rec.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop()); rec = null; b.disabled = true; b.textContent = "Writing it down…"; note.textContent = "";
+      try { const r = await api("/api/transcribe", new Blob(parts)); if (r.text) put(r.text); else note.textContent = "I didn't catch any words. Try again a little closer."; } catch (e) { note.textContent = e.message; }
+      b.textContent = "Speak"; b.disabled = false;
+    };
+    rec.start(); b.textContent = "Stop and use this"; note.textContent = "Listening";
+  });
+  return [b, note];
+}
+const session = (body) => api("/api/session", body && JSON.stringify(body));
+const FIT = { supports: "Fits what you expected", against: "Goes against what you expected", mixed: "Partly fits", background: "Background", answers: "About your question" };
+let researchTimer = 0;
+
+function researchPage(first) {
+  const root = el("div", { className: "research" }), say = el("p", { role: "status", className: "err" });
+  let s = first, shown = "", push = "";
+  const run = async (body, then) => { say.textContent = ""; try { s = await session(body); then?.(); draw(); return true; } catch (e) { say.textContent = e.message; return false; } };
+  const area = (label, value, rows = 3, props = {}) => el("textarea", { rows, value, "aria-label": label, ...props });
+  const add = (box) => (t) => { box.value = (box.value.trim() + " " + t).trim(); box.dispatchEvent(new Event("input")); box.focus(); };
+  const act = (b, f) => async () => { b().disabled = true; await f(); b().disabled = false; };
+
+  function askQuestion() {
+    const q = area("Your research question", "", 3, { id: "question", placeholder: "For example: does changing one neuron change what a model says?" });
+    const go = button("Start", act(() => go, async () => { if (q.value.trim()) { go.textContent = "Thinking of what to ask you…"; if (!await run({ do: "start", question: q.value })) go.textContent = "Start"; } else q.focus(); }), "main");
+    return [el("h1", {}, "What do you want to find out?"), el("p", {}, "I'll ask a few questions, look things up, and show you exactly what each source says. The thinking and the notes stay yours."), q, el("div", { className: "row" }, go, mic(add(q)))];
+  }
+
+  const typed = {};
+  function askBack() {
+    const boxes = s.asks.map((a, i) => { const t = area(a.ask, typed[i] ?? a.said, 2, { id: "ask" + i, on: { input: (e) => { typed[i] = e.target.value; } } }); return el("div", { className: "ask" }, el("label", { htmlFor: "ask" + i }, a.ask), t, el("div", { className: "row" }, mic(add(t)))); });
+    const words = s.searches.map((w, i) => el("input", { type: "text", value: typed["w" + i] ?? w, "aria-label": `Search words ${i + 1}`, on: { input: (e) => { typed["w" + i] = e.target.value; } } }));
+    const look = async (web) => {
+      for (let i = 0; i < s.asks.length; i++) { const v = (typed[i] ?? s.asks[i].said).trim(); if (v !== s.asks[i].said && !await run({ do: "reply", number: i, said: v })) return; }
+      await run({ do: "look", web, searches: words.map((w) => w.value) });
+    };
+    return [el("h2", {}, "First, what do you think?"), el("p", { className: "quiet" }, "Skip any you like. Your answers help sort the evidence, and they stay in your notes as your own words."), boxes,
+      el("section", {}, el("h2", {}, "Where may I look this time?"), el("p", {}, "For a web search, only these words leave your computer. Change them if you like."), el("div", { className: "row words" }, words),
+        el("div", { className: "row" }, button("Stationhouse and the web", () => look(true), "main"), button("Stationhouse only", () => look(false))),
+        el("p", { className: "quiet" }, "The web means research papers (OpenAlex), Wikipedia, and an independent search engine (Marginalia)."))];
+  }
+
+  function evidence() {
+    const r = s.result || { answer: [], loose: [] }, out = [];
+    const cite = (ns) => ns.map((n) => el("a", { href: "#", className: "cite", "aria-label": `Quote ${n}`, on: { click: (e) => { e.preventDefault(); const q = document.getElementById("quote" + n); q?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); q?.focus({ preventScroll: true }); } } }, String(n)));
+    if (s.error) out.push(el("p", { className: "err" }, s.error));
+    if (!s.quotes.length && !s.error) out.push(section("Nothing answers this yet", el("p", {}, "I didn't find a source that says something about your question. Try other search words, or add a page you know. It can also be a real gap that nobody has studied.")));
+    if (r.answer.length) out.push(section("Short answer", el("div", { className: "note jarvis" }, r.answer.map((a) => el("p", {}, a.text, " ", cite(a.from))), el("p", { className: "quiet" }, "Written by Jarvis from the quotes below. Check it against them."))));
+    else if (s.quotes.length && !s.error) out.push(el("p", {}, "The quotes below are about your question, but I couldn't sum them up in a way they support."));
+    const compare = [r.agree && ["Where sources agree", r.agree], r.disagree && ["Where they differ", r.disagree], r.alone && ["Only one source", "There is nothing to compare it with, so treat it carefully."], r.unsure && ["Why it could be wrong", r.unsure], r.missing && ["What's missing", r.missing]].filter(Boolean);
+    if (compare.length) out.push(section("How sure is this?", el("p", { className: "quiet" }, "Jarvis's reading of the quotes, which it can get wrong."), el("dl", { className: "compare" }, compare.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))));
+    if (r.loose?.length) out.push(section("Jarvis's guesses, with no source", el("ul", {}, r.loose.map((t) => el("li", {}, t)))));
+    if (s.quotes.length) out.push(section("What the sources say, word for word", el("ol", { className: "quotes" }, s.quotes.map((q, i) => { const src = s.sources[q.source]; return el("li", { id: "quote" + (i + 1), tabIndex: -1 }, el("blockquote", {}, q.quote),
+      el("p", { className: "quiet" }, el("span", { className: "fit " + q.fit }, FIT[q.fit]), ` ${src.where} · ${src.title}${src.date ? " · " + src.date : ""}${src.about ? " · " + src.about : ""}`), link("Read it in the source", q.link, "button")); }))));
+    const rest = s.sources.filter((_, i) => !s.quotes.some((q) => q.source === i));
+    if (rest.length) out.push(el("details", {}, el("summary", {}, `${rest.length} more ${rest.length === 1 ? "source" : "sources"} I looked at`), el("ul", {}, rest.map((x) => el("li", {}, link(x.title, x.url) || x.title, el("span", { className: "quiet" }, ` ${x.where}${x.about ? " · " + x.about : ""}`))))));
+    if (s.trouble.length) out.push(el("div", { className: "finding" }, el("p", {}, "Some places couldn't be searched, so something may be missing:"), el("ul", {}, s.trouble.map((t) => el("li", {}, t)))));
+    const again = el("input", { type: "text", "aria-label": "New search words", placeholder: "Other search words" }), page = el("input", { type: "url", "aria-label": "Link to a page", placeholder: "https:// link to a page you trust" });
+    const more = button("Search again", () => again.value.trim() ? run({ do: "look", web: !!s.web, searches: [again.value] }) : again.focus());
+    const use = button("Add this page", act(() => use, async () => { if (page.value.trim()) await run({ do: "page", url: page.value.trim() }); else page.focus(); }));
+    out.push(section("Look further", el("div", { className: "row" }, again, more), el("div", { className: "row" }, page, use), el("p", { className: "quiet" }, s.web ? "This searches the web again, as you allowed for this question." : "This stays on Stationhouse. A page you add is read from the web.")));
+    return out;
+  }
+
+  let thought = "";
+  function notes() {
+    const box = area("Your thoughts", thought, 3, { id: "thought", placeholder: "What do you make of it? Talk or type freely.", on: { input: (e) => { thought = e.target.value; } } });
+    const keep = button("Add to my notes", act(() => keep, async () => {
+      if (!box.value.trim()) return box.focus();
+      const said = box.value; keep.textContent = "Shortening, in your words…"; push = "";
+      if (await run({ do: "think", said }, () => { thought = ""; })) session({ do: "push", said }).then((r) => { push = r.push; draw(); }).catch(() => {});
+      keep.textContent = "Add to my notes";
+    }), "main");
+    const rows = s.notes.map((n, i) => { const t = area(`Note ${i + 1}`, n.text, Math.max(1, Math.ceil(n.text.length / 38)));
+      t.addEventListener("change", () => run({ do: "write", notes: s.notes.map((m, j) => j === i ? t.value : m.text) }));
+      return el("li", {}, t, el("div", { className: "row" }, button("Remove", () => run({ do: "write", notes: s.notes.filter((_, j) => j !== i).map((m) => m.text) }), "plain"), n.said && n.said !== n.text && el("details", {}, el("summary", {}, "What you said"), el("p", {}, n.said)))); });
+    return el("section", { className: "mine", "aria-label": "My notes" }, el("h2", {}, "My notes"), el("p", { className: "quiet" }, "Only your own words go here. I just shorten them, and you can change anything."),
+      rows.length > 0 && el("ul", { className: "notes" }, rows), push && el("p", { className: "push" }, push), box, el("div", { className: "row" }, keep, mic(add(box))),
+      el("div", { className: "saving" }, el("h3", {}, "Save this session?"), s.saved ? el("p", {}, "Saved to ", el("code", {}, s.saved)) : el("p", { className: "quiet" }, "Nothing is saved yet. A file would hold your notes first, then the quotes with their links, then what Jarvis suggested, each under its own heading."),
+        el("div", { className: "row" }, !s.saved && button("Save to my Documents", async () => { document.activeElement?.blur(); await run({ do: "save" }); }, "main"), button(s.saved ? "Start a new question" : "Don't save, start over", () => {
+          if (s.saved || !s.notes.length && !s.asks.some((a) => a.said) || root.dataset.sure) { delete root.dataset.sure; Object.keys(typed).forEach((k) => delete typed[k]); thought = ""; push = ""; run({ do: "close" }); }
+          else { root.dataset.sure = "1"; say.textContent = "This clears your notes. Press it again if you're sure."; }
+        }))));
+  }
+
+  function draw() {
+    shown = s.changes;
+    pageText = s.step === "empty" ? "The user is about to write a research question." : `The user's research question: ${s.question}\nThe user's own thoughts: ${s.notes.map((n) => n.text).join(" | ") || "none yet"}\nQuotes from sources:\n` + s.quotes.map((q, i) => `${i + 1}. (${s.sources[q.source].title}) ${q.quote}`).join("\n");
+    if (s.step === "empty") return root.replaceChildren(...askQuestion().flat(), say);
+    const left = el("div", {}, el("p", { className: "quiet" }, "Your question"), el("h1", {}, s.question),
+      s.doing ? el("p", { className: "working", role: "status" }, s.doing + "…") : null, s.step === "asking" ? askBack() : null, s.step === "ready" || s.quotes.length ? evidence() : null, say);
+    const at = document.activeElement?.id;
+    root.replaceChildren(s.step === "asking" || s.step === "thinking" ? left : el("div", { className: "two" }, left, notes()));
+    if (at) root.querySelector("#" + at)?.focus({ preventScroll: true });
+  }
+  draw();
+  clearInterval(researchTimer);
+  // The voice and this page share one session, so follow it. Typing is never interrupted.
+  researchTimer = setInterval(async () => {
+    if (!root.isConnected) { clearInterval(researchTimer); return; }
+    try { const now = await session(); if (now.changes === shown) return; const typing = document.activeElement?.matches?.("textarea,input") && root.contains(document.activeElement) && document.activeElement.value; if (typing && !["thought", "question"].includes(document.activeElement.id) && !document.activeElement.id.startsWith("ask")) return; s = now; draw(); } catch { /* it says so on the next press */ }
+  }, 900);
+  return root;
+}
+
 const views = {
+  async research() {
+    const root = researchPage(await session());
+    return { text: pageText, ideas: ["Explain the hardest word here", "What makes a source trustworthy?"], nodes: [root] };
+  },
+
   async find() {
     const [b, u] = await Promise.all([api("/api/board?" + q({ project })), api("/api/update?" + q({ project })).catch((e) => ({ update: null, error: e.message }))]);
     const name = $("project").selectedOptions[0]?.textContent || project;
@@ -106,26 +225,26 @@ const views = {
   },
 
   async design(which) {
-    const key = "design:" + project, saved = (() => { try { return JSON.parse(store.get(key)) || {}; } catch { return {}; } })();
+    const saved = drafts[project] ||= {};
     let at = Math.max(0, STAGES.findIndex(([s]) => s === which)), findings = [];
     const box = el("div", { className: "stage" }), result = el("p", { role: "status" });
     const view = { text: "", ideas: ["Ask me a hard question about this step", "What does this step mean?", "What could fool me here?"], nodes: [
       el("h1", {}, "Design your experiment"), el("p", {}, "Six short steps, in your own words. Jarvis asks questions but won't write it for you: Stationhouse reviewers need to hear your thinking."),
       box, el("div", { className: "row" }, button("Check my design", async () => {
         result.className = ""; result.textContent = "Checking…";
-        try { const r = await api("/api/check", JSON.stringify(saved)); findings = r.findings; result.textContent = r.ready ? (findings.length ? "Every step is filled in. A reviewer may still ask about the notes below." : "Every step is filled in. It's ready for review.") : "Not ready yet. The marked steps need work."; draw(); }
+        try { const r = await api("/api/check", JSON.stringify(Object.fromEntries(STAGES.map(([n]) => [n, saved[n] || ""])))); findings = r.findings; result.textContent = r.ready ? (findings.length ? "Every step is filled in. A reviewer may still ask about the notes below." : "Every step is filled in. It's ready for review.") : "Not ready yet. The marked steps need work."; draw(); }
         catch (e) { result.className = "err"; result.textContent = e.message; }
       }, "main"), button("Save as DESIGN.md", () => {
         const md = "# Experiment design\n\n" + STAGES.map(([s]) => `## ${s}\n\n${(saved[s] || "").trim()}`).join("\n\n") + "\n";
-        const a = el("a", { href: "data:text/markdown;charset=utf-8," + encodeURIComponent(md), download: "DESIGN.md" }); document.body.append(a); a.click(); a.remove();
-      }), button("Next stop: review", () => go("review"))), result, el("p", { className: "quiet" }, "Your words are saved in this browser only, one design for each project. This check looks for missing pieces. It can't tell whether the idea is good."),
+        const a = el("a", { href: "data:text/markdown;charset=utf-8," + encodeURIComponent(md), download: "DESIGN.md" }); document.body.append(a); a.click(); a.remove(); delete saved.unsaved;
+      }), button("Next stop: review", () => go("review"))), result, el("p", { className: "quiet" }, "Nothing is saved until you press Save as DESIGN.md. This check looks for missing pieces. It can't tell whether the idea is good."),
     ] };
     const note = () => { const [s, ask] = STAGES[at]; view.text = `The user is designing an experiment for ${project}. Current step: ${s}. The step asks: ${ask}\nWhat the user has written so far:\n` + STAGES.map(([n]) => `${n}: ${saved[n] || "(empty)"}`).join("\n"); pageText = view.text; };
     function draw() {
       const [s, ask] = STAGES[at], mine = findings.filter((f) => f.section === s);
       const mark = (n) => findings.some((f) => f.section === n) ? "needs work" : (saved[n] || "").trim() ? "written" : "";
       const tabs = STAGES.map(([n], i) => el("button", { type: "button", ...(i === at ? { "aria-current": "step" } : {}), on: { click: () => { at = i; draw(); box.querySelector("textarea").focus(); } } }, `${i + 1}. ${n}`, el("span", { className: "quiet" }, mark(n))));
-      const area = el("textarea", { rows: 8, value: saved[s] || "", id: "stage", on: { input: (e) => { saved[s] = e.target.value; store.set(key, JSON.stringify(saved)); note(); } } });
+      const area = el("textarea", { rows: 8, value: saved[s] || "", id: "stage", on: { input: (e) => { saved[s] = e.target.value; saved.unsaved = true; note(); } } });
       box.replaceChildren(el("div", { className: "stages" }, tabs), el("div", {}, el("h2", {}, s), el("label", { htmlFor: "stage" }, el("p", {}, ask)), area,
         mine.map((f) => el("p", { className: "finding" }, inline(f.message))), el("div", { className: "row" }, at < 5 && button("Next step", () => { at++; draw(); box.querySelector("textarea").focus(); }))));
       note();
@@ -156,10 +275,10 @@ const views = {
 };
 
 async function show(focus = true) {
-  const mine = ++turn, [name = "find", ...args] = location.hash.replace(/^#\//, "").split("/").filter(Boolean).map(decodeURIComponent);
-  const view = views[name] ? name : "find", i = STOPS.findIndex(([k]) => k === view);
+  const mine = ++turn, [name = "research", ...args] = location.hash.replace(/^#\//, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const view = views[name] ? name : "research", i = STOPS.findIndex(([k]) => k === view);
   $("line").replaceChildren(...STOPS.map(([k, label], j) => el("a", { href: "#/" + k, className: j < i ? "past" : j === i ? "here" : "", ...(j === i ? { "aria-current": "step" } : {}) }, label)));
-  $("main").replaceChildren(el("p", { className: "quiet" }, "Getting this from Stationhouse…")); $("ideas").replaceChildren(); pageText = "";
+  $("main").replaceChildren(el("p", { className: "quiet" }, view === "research" ? "Opening…" : "Getting this from Stationhouse…")); $("ideas").replaceChildren(); pageText = "";
   try {
     const v = await views[view](...args); if (mine !== turn) return;
     pageText = v.text; $("main").replaceChildren(...v.nodes.filter(Boolean)); $("ideas").replaceChildren(...v.ideas.map((t) => button(t, () => ask(t))));
@@ -222,13 +341,16 @@ $("mic").addEventListener("click", async () => {
   recorder.start(); $("mic").textContent = "Stop and use this";
 });
 
+window.addEventListener("beforeunload", (e) => { if (Object.values(drafts).some((d) => d.unsaved)) e.preventDefault(); });
+
 (async () => {
-  api("/api/status").then((s) => { $("mic").hidden = !s.voice || !navigator.mediaDevices; $("model").textContent = s.model === "ready" ? `Answers come from ${s.name}, on this computer. It can be wrong.` : s.model === "missing" ? `Jarvis needs its model. Run: ollama pull ${s.name}` : "Ollama isn't running, so Jarvis can't answer yet. The rest of the screen works."; }).catch(() => {});
+  await api("/api/status").then((s) => { live = s.listening; hasMic = s.voice && !!navigator.mediaDevices; $("mic").hidden = live || !hasMic; $("model").textContent = s.model === "ready" ? `Answers come from ${s.name}, on this computer. It can be wrong.` : s.model === "missing" ? `Jarvis needs its model. Run: ollama pull ${s.name}` : "Ollama isn't running, so Jarvis can't answer yet. The rest of the screen works."; }).catch(() => {});
+  if (!location.hash || location.hash.startsWith("#/research")) show(false); // needs nothing from Stationhouse, so don't wait for it
   try {
     const { items } = await api("/api/projects"); $("project").replaceChildren(...items.map((p) => el("option", { value: p.id }, p.title)));
     const linked = decodeURIComponent(location.hash).match(/^#\/understand\/([^/]+)\//)?.[1];
     project = [linked, project].find((p) => items.some((i) => i.id === p)) || items[0]?.id || ""; $("project").value = project;
-  } catch (e) { $("main").replaceChildren(el("h1", {}, "I can't reach Stationhouse"), el("p", { className: "err" }, e.message), button("Try again", () => location.reload())); return; }
+  } catch (e) { if (views[location.hash.split("/")[1] || "research"] !== views.research) $("main").replaceChildren(el("h1", {}, "I can't reach Stationhouse"), el("p", { className: "err" }, e.message), button("Try again", () => location.reload())); window.addEventListener("hashchange", () => show()); return; }
   $("project").addEventListener("change", (e) => { project = e.target.value; store.set("project", project); if (location.hash.startsWith("#/understand")) go("find"); else show(); });
-  window.addEventListener("hashchange", () => show()); show(false);
+  window.addEventListener("hashchange", () => show()); if (location.hash && !location.hash.startsWith("#/research")) show(false);
 })();

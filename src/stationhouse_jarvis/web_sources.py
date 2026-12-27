@@ -1,0 +1,184 @@
+"""Looks things up on the public web for one research question: papers, Wikipedia, open web search and pages by link.
+
+Only the search words leave the computer, and only after the person allows a web search for that question.
+None of these services needs an account.
+"""
+from __future__ import annotations
+
+import html
+import ipaddress
+import json
+import os
+import re
+import socket
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+
+AGENT = "stationhouse-jarvis/0.1 (open-source research helper)"
+MAX_PAGE = 2_000_000
+
+
+class WebError(RuntimeError):
+    """A problem with one web source, in plain words."""
+
+
+def _public(url: str) -> str:
+    """The address, when it is an ordinary https page. Links on pages must not reach into the person's own network."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.port not in (None, 443):
+        raise WebError("I can only read ordinary https:// pages.")
+    try:
+        found = {a[4][0] for a in socket.getaddrinfo(parts.hostname, 443, proto=socket.IPPROTO_TCP)}
+    except OSError:
+        raise WebError("I couldn't find that website.") from None
+    if not found or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in found):
+        raise WebError("That address isn't on the public web, so I won't open it.")
+    return url
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return super().redirect_request(req, fp, code, msg, headers, _public(newurl))
+
+
+def fetch(url: str, headers: dict | None = None, timeout: float = 10) -> tuple[str, str]:
+    """A page's kind and text."""
+    # Quote anything a person pasted that isn't allowed in an address, such as a space or an accent.
+    url = urllib.parse.quote(url.strip(), safe="%/:=&?~#+!$,;'@()*[]")
+    req = urllib.request.Request(_public(url), headers={"User-Agent": AGENT, **(headers or {})})
+    try:
+        with urllib.request.build_opener(_Redirects).open(req, timeout=timeout) as r:
+            kind = r.headers.get_content_type()
+            return kind, r.read(MAX_PAGE).decode(r.headers.get_content_charset() or "utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        raise WebError("That site is busy. Try again in a minute." if e.code in (429, 503) else f"That site refused (error {e.code}).") from None
+    except (OSError, LookupError, ValueError):
+        raise WebError("That site didn't answer.") from None
+
+
+def _json(url: str, **params) -> dict:
+    headers = params.pop("headers", None)
+    try:
+        return json.loads(fetch(url + "?" + urllib.parse.urlencode(params), headers)[1])
+    except ValueError:
+        raise WebError("That site sent an answer I can't read.") from None
+
+
+def _clean(text: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text or "")).split())
+
+
+# ---- the places to look
+
+def papers(words: str, most: int = 6) -> list:
+    """Research papers and preprints, with their abstracts, from OpenAlex."""
+    data = _json("https://api.openalex.org/works", search=words, per_page=most,
+                 select="doi,display_name,publication_year,abstract_inverted_index,primary_location,cited_by_count,is_retracted")
+    out = []
+    for w in data.get("results") or []:
+        order = sorted((at, word) for word, spots in (w.get("abstract_inverted_index") or {}).items() for at in spots)
+        place = w.get("primary_location") or {}
+        url = place.get("landing_page_url") or w.get("doi") or ""
+        if not order or not url.startswith("https://"):
+            continue
+        facts = ["retracted" if w.get("is_retracted") else "", "" if place.get("is_published") else "may not be peer reviewed", f"cited {w.get('cited_by_count') or 0} times"]
+        out.append({"where": "Paper", "title": _clean(w.get("display_name")), "url": url, "date": str(w.get("publication_year") or ""),
+                    "about": ", ".join(filter(None, facts)), "text": _clean(" ".join(word for _, word in order)), "retracted": bool(w.get("is_retracted"))})
+    return out
+
+
+def wikipedia(words: str, most: int = 3) -> list:
+    data = _json("https://en.wikipedia.org/w/api.php", action="query", generator="search", gsrsearch=words, gsrlimit=most, prop="extracts|info",
+                 exintro=1, explaintext=1, exlimit=most, inprop="url", format="json")
+    pages = sorted(((data.get("query") or {}).get("pages") or {}).values(), key=lambda p: p.get("index", 0))
+    return [{"where": "Wikipedia", "title": p.get("title", ""), "url": p.get("canonicalurl") or p.get("fullurl", ""), "date": (p.get("touched") or "")[:4],
+             "about": "background, anyone can edit it", "text": _clean(p.get("extract"))} for p in pages if p.get("extract")]
+
+
+def websites(words: str, most: int = 4) -> list:
+    """Independent websites, from Marginalia, an open-source search engine. Its shared key is often busy, so a free one can be set."""
+    data = _json("https://api2.marginalia-search.com/search", query=words, count=most, dc=1, headers={"API-Key": os.environ.get("MARGINALIA_KEY") or "public"})
+    return [{"where": "Website", "title": _clean(r.get("title")) or r["url"], "url": r["url"], "date": "", "about": urllib.parse.urlsplit(r["url"]).hostname or "",
+             "text": _clean(r.get("description"))} for r in data.get("results") or [] if str(r.get("url", "")).startswith("https://")]
+
+
+class _Text(HTMLParser):
+    """The readable words of a page, without its menus and scripts."""
+    SKIP = {"script", "style", "noscript", "nav", "header", "footer", "aside", "form", "svg", "button", "template"}
+    BREAKS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "br", "tr", "blockquote", "section", "article", "pre"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.name, self.skipping, self.titled = [], "", [], False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skipping.append(tag)
+        elif tag == "title":
+            self.titled = not self.name
+        elif tag in self.BREAKS:
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.skipping:  # an unclosed one inside it ends here too
+            del self.skipping[self.skipping.index(tag):]
+        elif tag == "title":
+            self.titled = False
+        elif tag in self.BREAKS:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if self.titled:
+            self.name += data
+        elif not self.skipping:
+            self.out.append(data)
+
+
+def page(url: str) -> dict:
+    """One page by its link."""
+    kind, body = fetch(url)
+    if kind not in ("text/html", "application/xhtml+xml", "text/plain", "text/markdown"):
+        raise WebError("I can only read web pages, not files such as PDFs. For a paper, try the link to its abstract.")
+    if "html" not in kind:
+        name, text = "", body
+    else:
+        reader = _Text()
+        reader.feed(body)
+        reader.close()
+        name, text = " ".join(reader.name.split()), "".join(reader.out)
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    text = "\n".join(line for line in lines if len(line.split()) > 5)  # shorter ones are mostly menus
+    if len(text) < 200:
+        raise WebError("I couldn't find readable text on that page. It may need a sign-in.")
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return {"where": "Website", "title": name or host, "url": url, "date": "", "about": host, "text": text[:60000]}
+
+
+def look(words: str) -> tuple[list, list]:
+    """Everything found for these words, and what went wrong, so that a missing source is never hidden."""
+    import concurrent.futures
+
+    found, trouble = [], []
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        jobs = [(name, pool.submit(get, words)) for name, get in (("Papers", papers), ("Wikipedia", wikipedia), ("Web search", websites))]
+        for name, job in jobs:
+            try:
+                got = job.result()
+            except WebError as e:
+                trouble.append(f"{name}: {e}")
+                continue
+            except Exception as e:  # an unexpected answer from one site must not lose the others
+                print(f"{name}: {type(e).__name__}: {e}", file=sys.stderr)
+                trouble.append(f"{name}: it sent an answer I can't read.")
+                continue
+            found += got
+        sites = [r for r in found if r["where"] == "Website"][:2]  # a search result shows a line or two, so read the page
+        for r, job in [(r, pool.submit(page, r["url"])) for r in sites]:
+            try:
+                r["text"] = job.result()["text"]
+            except Exception as e:
+                print(f"reading a page: {type(e).__name__}", file=sys.stderr)
+    return found, trouble

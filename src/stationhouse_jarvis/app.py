@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlparse
 
-from . import platform
+from . import platform, research, web_sources
 from .voice import Voice
 
 STAGES = ("Claim", "Unit and metric", "Controls", "Data", "Noise", "Readout")
@@ -43,6 +43,8 @@ class Jarvis:
         self.model, self.ollama, self.whisper_name = model, ollama.rstrip("/"), whisper
         self._whisper, self._lock = None, threading.Lock()
         self.voice = Voice()
+        self.listening = False  # the screen companion is hearing them, so the page needs no microphone
+        self.research = research.Session(self)
 
     def status(self) -> dict:
         try:
@@ -51,7 +53,7 @@ class Jarvis:
             model = "ready" if self.model in names else "missing"
         except (OSError, ValueError):
             model = "off"
-        return {"model": model, "name": self.model, "voice": bool(importlib.util.find_spec("faster_whisper"))}
+        return {"model": model, "name": self.model, "voice": bool(importlib.util.find_spec("faster_whisper")), "listening": self.listening}
 
     def ask(self, question: str, page: str):
         """Yield the answer piece by piece."""
@@ -149,6 +151,30 @@ def check(stages: dict) -> dict:
         return platform.check_design(path)
 
 
+def in_session(session: research.Session, what: dict) -> dict:
+    """One step of a research session, asked for by the page."""
+    do = what["do"]
+    if do == "start":
+        return session.start(str(what["question"]))
+    if do == "reply":
+        return session.reply(int(what["number"]), str(what["said"]))
+    if do == "look":
+        return session.look(what["web"] is True, what.get("searches"))
+    if do == "page":
+        return session.add_page(str(what["url"]))
+    if do == "think":
+        return session.think(str(what["said"]))
+    if do == "push":
+        return {"push": session.push_further(str(what["said"]))}
+    if do == "write":
+        return session.write(list(what["notes"]))
+    if do == "save":
+        return session.save()
+    if do == "close":
+        return session.close()
+    raise KeyError(do)
+
+
 def handler(jarvis: Jarvis, port: int):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -177,9 +203,12 @@ def handler(jarvis: Jarvis, port: int):
         def _reply(self, fn):
             try:
                 self._json(fn())
-            except platform.StationhouseError as e:
+            except (platform.StationhouseError, web_sources.WebError) as e:
                 self._json({"error": str(e)}, 502)
-            except (KeyError, ValueError, TypeError) as e:
+            except OSError as e:
+                print(f"{self.path}: {e}", file=sys.stderr)
+                self._json({"error": "That didn't work. If you were saving, check that your Documents folder can be written to."}, 502)
+            except (KeyError, ValueError, TypeError, IndexError) as e:
                 self._json({"error": f"That request or answer wasn't in the expected form ({type(e).__name__})."}, 400)
 
         def do_GET(self):
@@ -199,6 +228,7 @@ def handler(jarvis: Jarvis, port: int):
                 "/api/task": lambda: platform.full_task(q["project"], int(q["number"])),
                 "/api/prs": lambda: platform.pull_requests(q["project"]),
                 "/api/research": platform.research,
+                "/api/session": jarvis.research.state,
             }
             if url.path not in routes:
                 return self._json({"error": "No such page."}, 404)
@@ -213,6 +243,8 @@ def handler(jarvis: Jarvis, port: int):
             body = self.rfile.read(size)
             if self.path == "/api/check":
                 return self._reply(lambda: check(json.loads(body)))
+            if self.path == "/api/session":
+                return self._reply(lambda: in_session(jarvis.research, json.loads(body)))
             if self.path == "/api/transcribe":
                 try:
                     return self._json({"text": jarvis.transcribe(body)})
@@ -328,6 +360,8 @@ def main() -> None:
         print(f"The model runs through {jarvis.ollama}")
     if on_screen and not importlib.util.find_spec("faster_whisper"):
         sys.exit('Jarvis needs its speech model to hear you: uv pip install ".[voice]"')
+    if not on_screen:  # the companion reads these itself
+        threading.Thread(target=jarvis.research.shelf.fill, daemon=True).start()
     if a.guide or not on_screen:
         webbrowser.open(url)
     try:

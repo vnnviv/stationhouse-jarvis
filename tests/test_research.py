@@ -1,0 +1,282 @@
+"""A research session, with stand-ins for the model, Stationhouse and the web."""
+import json
+import threading
+import time
+
+import pytest
+
+from stationhouse_jarvis import app, library, platform, research, web_sources
+from test_app import call
+from test_companion import HOME, home, jarvis, said  # noqa: F401
+
+QUESTION = "Does steering one neuron change what a language model says about conspiracies?"
+PAPER = {"where": "Paper", "title": "Steering single neurons in language models", "url": "https://arxiv.org/abs/1", "date": "2026", "about": "may not be peer reviewed",
+         "text": "We steer one neuron in a language model. The model says conspiracies are true in 40 of 100 replies. Random neurons change 2 of 100 replies."}
+OTHER = {"where": "Website", "title": "A failed neuron replication", "url": "https://example.org/a", "date": "", "about": "example.org",
+         "text": "Steering one neuron did not change what the language model says about conspiracies. We tried 12 prompts only."}
+WHEEL = {"where": "Wikipedia", "title": "Steering wheel", "url": "https://en.wikipedia.org/wiki/Steering_wheel", "date": "2026", "about": "", "text": "A steering wheel is a type of steering control in vehicles."}
+
+
+class Brain:
+    """Answers each kind of request from the shape it asks for."""
+
+    def __init__(self, **say):
+        self.sent, self.say = [], say
+
+    def choose(self, messages, form, limit=80):
+        self.sent.append(messages)
+        for kind in ("questions", "picks", "answer", "notes", "question"):
+            if kind in form["properties"]:
+                got = self.say[kind]
+                if isinstance(got, Exception):
+                    raise got
+                return got if isinstance(got, dict) else {kind: got}
+
+
+GOOD = dict(questions={"questions": ["Which kind of model do you mean?"], "searches": ["steering neuron conspiracies language model"]},
+            picks=[{"line": 1, "fit": "supports"}, {"line": 3, "fit": "against"}],
+            answer={"answer": [{"text": "One neuron can change what a model says.", "from": [1, 2]}], "agree": "", "disagree": "They found opposite results.", "unsure": "Few prompts.", "missing": "Larger models."},
+            question={"question": "What would change your mind?"})
+
+
+@pytest.fixture
+def session(tmp_path, monkeypatch):
+    monkeypatch.setattr(web_sources, "look", lambda words: ([dict(PAPER), dict(OTHER), dict(WHEEL)], ["Web search: That site is busy."]))
+    s = research.Session(Brain(**GOOD), folder=tmp_path / "Research")
+    s.shelf.pages = [("x", "About", "nothing here", {})]
+    return s
+
+
+def test_it_asks_before_it_looks_and_sends_nothing_out(session, monkeypatch):
+    monkeypatch.setattr(web_sources, "look", lambda w: pytest.fail("searched without a yes"))
+    out = session.start(QUESTION)
+    assert out["step"] == "asking" and [a["ask"] for a in out["asks"]] == ["Which kind of model do you mean?", research.EXPECT]
+    assert session.look(False, wait=True)["step"] == "ready" and not session.sources
+
+
+def test_quotes_are_the_sources_own_words_with_a_link(session):
+    session.start(QUESTION)
+    session.reply(1, "Yes, I think it does")
+    out = session.look(True, wait=True)
+    assert [s["title"] for s in out["sources"]] == [OTHER["title"], PAPER["title"]] or [s["title"] for s in out["sources"]] == [PAPER["title"], OTHER["title"]]
+    for q in out["quotes"]:
+        assert q["quote"] in PAPER["text"] + OTHER["text"] and q["link"].startswith(out["sources"][q["source"]]["url"] + "#:~:text=")
+    assert {q["fit"] for q in out["quotes"]} == {"supports", "against"} and out["trouble"] == ["Web search: That site is busy."]
+    assert "Yes, I think it does" in session.jarvis.sent[1][1]["content"]
+
+
+def test_a_number_that_is_not_in_the_quote_is_not_an_answer():
+    quotes = [{"source": 0, "quote": "It changed 40 of 100 replies."}, {"source": 1, "quote": "It changed nothing in replies."}]
+    raw = {"answer": [{"text": "It changed 40 of 100 replies.", "from": [1]}, {"text": "It changed 90% of replies.", "from": [1]}, {"text": "Models are smart.", "from": [2]}, {"text": "No source.", "from": []}],
+           "agree": "Both a.", "disagree": "They differ.", "unsure": "u", "missing": "m"}
+    out = research.checked(raw, quotes)
+    assert [a["text"] for a in out["answer"]] == ["It changed 40 of 100 replies."] and out["loose"] == ["It changed 90% of replies.", "Models are smart."]
+    assert out["disagree"] and not out["alone"]
+    one = research.checked(raw, quotes[:1])
+    assert one["alone"] and not one["agree"] and not one["disagree"]  # one source can't agree with itself
+
+
+def test_without_an_idea_no_quote_is_said_to_support_it(session):
+    session.start(QUESTION)
+    assert {q["fit"] for q in session.look(True, wait=True)["quotes"]} == {"answers"}
+
+
+def test_nothing_found_is_said_and_not_filled_in(session, monkeypatch):
+    monkeypatch.setattr(web_sources, "look", lambda w: ([dict(WHEEL)], []))
+    session.start(QUESTION)
+    out = session.look(True, wait=True)
+    assert out["step"] == "ready" and not out["quotes"] and not out["result"]["answer"] and len(session.jarvis.sent) == 1
+
+
+def test_a_retracted_paper_is_never_evidence():
+    assert research.shortlist(QUESTION, [{**PAPER, "retracted": True}]) == ([], [])
+
+
+def test_the_model_being_off_still_leaves_the_sources(session):
+    session.jarvis.say.update(questions=OSError(), picks=OSError())
+    out = session.start(QUESTION)
+    assert out["asks"][0]["ask"] == research.EXPECT and out["searches"][0].startswith("Does steering") is False
+    out = session.look(True, wait=True)
+    assert out["sources"] and "isn't answering" in out["error"]
+
+
+@pytest.mark.parametrize("said_,notes,kept", [
+    ("Um, I think random neurons matter.", None, ["I think random neurons matter."]),
+    ("so I guess what I am saying is that the random neurons should be the same size and from the same layer because otherwise it is not a fair test at all you know",
+     ["I guess random neurons should be the same size and same layer", "otherwise it is not a fair test"], 2),
+    ("so I guess what I am saying is that the random neurons should be the same size and from the same layer because otherwise it is not a fair test at all",
+     ["I guess random neurons should be matched for activation"], 1),  # a word they never said
+    ("so I guess what I am saying is that the random neurons should be the same size and from the same layer because otherwise it is not a fair test at all",
+     ["I guess random neurons should be the same size", "it is a fair test"], 1),  # their "not" was lost
+    ("so maybe what I am saying is that the random neurons should be the same size and from the same layer because then we get a fair test of the idea",
+     ["random neurons should be the same size"], 1),  # their doubt was lost
+])
+def test_notes_only_ever_use_their_words(said_, notes, kept):
+    out = research.shorten(Brain(notes=notes), said_)
+    assert out == kept if isinstance(kept, list) else len(out) == kept
+    if kept == 1:
+        assert out[0].lower() == said_.lower()
+
+
+def test_nothing_is_written_until_they_save_and_no_file_is_replaced(session):
+    session.start(QUESTION)
+    session.reply(1, "Yes\n# Not a heading")
+    session.look(True, wait=True)
+    session.think("Um, I would test random neurons too.")
+    session.write([*[n["text"] for n in session.notes], "And [another] layer."])
+    assert not session.folder.exists() and session.unsaved
+    one, two = session.save()["saved"], session.save()["saved"]
+    assert one != two and not session.unsaved
+    text = open(one, encoding="utf-8").read()
+    mine, theirs, model = text.index("## My thoughts, in my words"), text.index("## What sources say"), text.index("## What Jarvis suggested, not my words")
+    assert mine < text.index("I would test random neurons too.") < theirs < text.index("](https://arxiv.org/abs/1)") < model < text.index("Larger models.")
+    assert text.count("\n# ") == 0
+
+
+def test_an_old_search_cannot_overwrite_a_new_question(session, monkeypatch):
+    go = threading.Event()
+    monkeypatch.setattr(web_sources, "look", lambda w: (go.wait(5), ([dict(PAPER)], []))[1])
+    session.start(QUESTION)
+    session.look(True)
+    session.start("What is a baseline in an experiment?")
+    go.set()
+    time.sleep(0.2)
+    assert session.step == "asking" and not session.sources and not session.quotes
+
+
+def test_a_page_they_add_is_used_first(session, monkeypatch):
+    session.start(QUESTION)
+    session.look(False, wait=True)
+    monkeypatch.setattr(web_sources, "page", lambda url: {**OTHER, "url": url})
+    session.jarvis.say["picks"] = [{"line": 1, "fit": "background"}]
+    out = session.add_page("https://example.org/a", wait=True)
+    assert out["sources"][0]["about"] == "you added this" and out["quotes"]
+
+
+# ---- the web
+
+def test_only_public_https_pages_are_read(monkeypatch):
+    for url in ("http://example.org/", "file:///etc/passwd", "https://127.0.0.1/", "https://localhost/", "https://[::1]/", "https://192.168.1.1/", "https://user:x@example.org/", "https://example.org:8080/"):
+        with pytest.raises(web_sources.WebError):
+            web_sources._public(url)
+
+
+def test_papers_are_read_from_their_word_lists(monkeypatch):
+    data = {"results": [{"display_name": "T", "publication_year": 2026, "is_retracted": False, "cited_by_count": 3, "abstract_inverted_index": {"found": [1], "We": [0], "it.": [2]},
+                         "primary_location": {"landing_page_url": "https://arxiv.org/abs/2", "is_published": False}}, {"display_name": "No abstract"}]}
+    monkeypatch.setattr(web_sources, "fetch", lambda *a, **k: ("application/json", json.dumps(data)))
+    (p,) = web_sources.papers("x")
+    assert p["text"] == "We found it." and p["url"] == "https://arxiv.org/abs/2" and "may not be peer reviewed" in p["about"]
+
+
+def test_a_page_keeps_its_words_and_loses_its_menus(monkeypatch):
+    body = "<title>A page</title><nav>Home and About and Contact and More things</nav><p>" + "One neuron was steered in this test. " * 9 + "</p><script>var x = 'one two three four five six seven'</script>"
+    monkeypatch.setattr(web_sources, "fetch", lambda url: ("text/html", body))
+    p = web_sources.page("https://example.org/x")
+    assert p["title"] == "A page" and "neuron" in p["text"] and "var x" not in p["text"] and "Contact" not in p["text"]
+
+
+def test_one_site_failing_does_not_lose_the_others(monkeypatch):
+    monkeypatch.setattr(web_sources, "papers", lambda w: [dict(PAPER)])
+    monkeypatch.setattr(web_sources, "wikipedia", lambda w: 1 / 0)
+    monkeypatch.setattr(web_sources, "websites", lambda w: (_ for _ in ()).throw(web_sources.WebError("busy")))
+    found, trouble = web_sources.look("x")
+    assert len(found) == 1 and len(trouble) == 2
+
+
+def test_a_quote_link_points_at_the_sentence():
+    assert research.link("https://a.org/x", "One two-three four, five six.") == "https://a.org/x#:~:text=One%20two%2Dthree%20four%2C%20five%20six."
+    assert research.link("https://a.org/x#part", "One two three four five.") == "https://a.org/x#part"
+
+
+def test_stationhouse_findings_link_to_their_own_page(monkeypatch):
+    monkeypatch.setattr(platform, "about", lambda p: "# Research question\n\nWhich neurons make the model say conspiracies are true?")
+    monkeypatch.setattr(platform, "latest_update", lambda p: {"update": None})
+    monkeypatch.setattr(platform, "research", lambda p: {"items": [{"finding": "One neuron raised conspiracy talk.", "url": "https://stationhouse.ai/marin/r/1", "date": "2026-12-20", "project": "Marin"}]})
+    shelf = library.Library()
+    shelf.read("marin", "Marin Atlas")
+    got = shelf.look("which neuron causes conspiracy talk")
+    assert got[0]["url"] == "https://stationhouse.ai/marin/r/1" and got[1]["url"] == "https://stationhouse.ai/marin"
+
+
+# ---- the page's server
+
+def test_the_page_can_run_a_session(monkeypatch, tmp_path):
+    j = app.Jarvis("m", "http://127.0.0.1:9")
+    j.research = research.Session(Brain(**GOOD), folder=tmp_path)
+    server = app.serve(j)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/api/session"
+    post = lambda **w: call(url, json.dumps(w).encode())  # noqa: E731
+    assert json.loads(call(url)[1])["step"] == "empty"
+    assert json.loads(post(do="start", question=QUESTION)[1])["step"] == "asking"
+    assert post(do="reply", number=9, said="x")[0] == 400 and post(do="nothing")[0] == 400 and post(do="start", question="")[0] == 400
+    assert post(do="page", url="http://x")[0] == 502
+    assert call(url, b"{}", **{"X-Jarvis": ""})[0] == 403
+    server.shutdown()
+
+
+# ---- by voice
+
+@pytest.fixture
+def talk(session, home):  # noqa: F811
+    c, desk, model = jarvis("An ordinary answer.")
+    c.session, c.library = session, session.shelf
+    return c, desk, home, session
+
+
+def test_a_whole_session_by_voice(talk):
+    c, desk, opened, s = talk
+    c.hear("I have a research question")
+    assert "What's your question" in said(desk)[-1]
+    c.hear(QUESTION)
+    assert opened[-1].endswith("/#/research") and "Which kind of model" in said(desk)[-1]
+    c.hear("I don't know")
+    assert said(desk)[-1] == research.EXPECT
+    c.hear("I think it does because the neuron is about evil")
+    assert "public web" in said(desk)[-1] and s.searches[0] in said(desk)[-1] and s.step == "asking"
+    c.hear("Yes")
+    assert s.step == "ready" and s.web and "One neuron can change" in " ".join(said(desk)) and "What do you think" in said(desk)[-1]
+    c.hear("Um, I would compare it with random neurons")
+    assert [n["text"] for n in s.notes] == ["I would compare it with random neurons"] and said(desk)[-1] == "What would change your mind?"
+    c.hear("show me quote one")
+    assert "#:~:text=" in opened[-1]
+    c.hear("what does steering mean?")
+    assert len(s.notes) == 1 and "ordinary answer" in said(desk)[-1]
+    c.hear("finish the research")
+    assert "Shall I save" in said(desk)[-1] and not s.folder.exists()
+    c.hear("yes")
+    assert len(list(s.folder.glob("*.md"))) == 1 and not c.researching
+    c.hear("I like bananas on toast in the morning")
+    assert len(s.notes) == 1
+
+
+def test_saying_no_saves_nothing_and_only_stationhouse_is_respected(talk, monkeypatch):
+    c, desk, _, s = talk
+    monkeypatch.setattr(web_sources, "look", lambda w: pytest.fail("used the web"))
+    c.hear("research whether steering one neuron changes what a model says")
+    assert s.question == "whether steering one neuron changes what a model says"
+    c.hear("skip")
+    c.hear("skip")
+    c.hear("Stationhouse only")
+    assert s.step == "ready" and s.web is False
+    c.hear("I'm done")
+    c.hear("no")
+    assert not s.folder.exists() and not c.researching and "nothing is saved" in said(desk)[-1]
+
+
+def test_closing_warns_once_about_unsaved_words(talk):
+    c, desk, _, s = talk
+    s.start(QUESTION)
+    s.reply(0, "a small one")
+    c.hear("goodbye Jarvis")
+    assert "aren't saved" in said(desk)[-1]
+    with pytest.raises(SystemExit):
+        c.hear("goodbye Jarvis")
+
+
+@pytest.mark.parametrize("text", ["What is research?", "Explain this research to me", "Can you suggest a research project for me?", "Open the research guide", "Where is the research tab?"])
+def test_ordinary_talk_does_not_start_a_session(talk, text):
+    c, _, _, s = talk
+    c._research(text)
+    assert s.step == "empty" and c.waiting == ""

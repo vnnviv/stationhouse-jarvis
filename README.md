@@ -1,12 +1,13 @@
 # Stationhouse Jarvis
 
-An open assistant for doing research on Stationhouse. It listens, looks at the screen, answers aloud, points, and, when allowed, presses and types. Everything runs on the contributor's own computer with open models.
+An open assistant for doing research on Stationhouse. It listens, looks at the screen, answers aloud, points, and, when allowed, presses and types. The models are open and run on the contributor's own computer.
 
 ## Contents
 
 - [Background](#background)
 - [Status and scope](#status-and-scope)
 - [Setup on Windows](#setup-on-windows)
+- [A research session](#a-research-session)
 - [The research screen](#the-research-screen)
 - [Jarvis on the screen](#jarvis-on-the-screen)
 - [Asking by voice](#asking-by-voice)
@@ -29,7 +30,8 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 
 **Implemented**
 
-- A **research screen**: a page on the contributor's own computer that follows five steps, from finding a task to reading findings, with an answer panel beside it.
+- A **research session**, by voice or on a page: questions first, then a search of Stationhouse and the public web, exact quotes with links, and the contributor's own notes.
+- A **research screen**: a page on the contributor's own computer that also follows five steps, from finding a task to reading findings, with an answer panel beside it.
 - Six read-only tools: `list_projects`, `open_tasks`, `read_task`, `prs_to_review`, `latest_research`, `design_guide`.
 - A **model test** of 18 questions: 10 that need one specific tool, 4 **negative controls** that need no tool, and 4 that ask for something the assistant is not able to do.
 - **Jarvis on the screen** (Windows): it listens without a button, answers aloud, and puts a box around the thing it is talking about.
@@ -39,7 +41,8 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 **Not implemented**
 
 - The floating desktop orb. OpenUltron's orb does not load tool servers, so a question spoken to it does not reach these tools. `ultron chat --voice` uses the same code as typed chat and is expected to work, but it has not been tried with a microphone.
-- Anything that changes Stationhouse without the contributor. The tools are read-only. With screen control, a button that claims, submits, posts or sends is pressed only after the contributor presses "Yes" on a card. Jarvis does not write design-review answers or incident assessments.
+- Anything that changes Stationhouse without the contributor. The tools are read-only. On Stationhouse, screen control only points at such buttons, and the contributor presses them. Jarvis does not write design-review answers or incident assessments.
+- A tested choice of model for research sessions. The 18 questions below cover tool choice only, and no measured results exist yet for the quality of a session's answers.
 - Fine-tuning. Jarvis knows Stationhouse by reading its project pages each time it starts. The language model itself has not been trained on them.
 
 **First results.** `qwen3.5:4b`, tested on Windows 11 on a laptop with 16 GB of memory and no supported graphics card, 18 questions with three tries each:
@@ -105,7 +108,7 @@ This opens `http://127.0.0.1:8737`. The page can be reached only from the same c
 | --- | --- |
 | **Find** | The contributor's unfinished tasks, tasks open to them with full titles, and the project's latest update. Finished and archived tasks are counted but hidden. |
 | **Understand** | One task in full, who is on it, and a link to take it on Stationhouse. |
-| **Design** | The six parts of an experiment design, one at a time, with the official `stationhouse design check`. Text is saved in the browser and can be downloaded as `DESIGN.md`. |
+| **Design** | The six parts of an experiment design, one at a time, with the official `stationhouse design check`. Text is kept until the page closes, and saved only by downloading `DESIGN.md`. |
 | **Review and run** | What the three review rounds ask, and pull requests that need a reviewer. |
 | **Findings** | This week's findings across all projects. |
 
@@ -116,6 +119,37 @@ To speak a question, install the optional speech model. The recording is turned 
 ```powershell
 uv pip install ".[voice]"
 ```
+
+---
+
+## A research session
+
+The session opens with the research screen, or by saying "I have a research question". Voice and page share one session, so it is possible to switch between them.
+
+1. **A question.** Typed or spoken.
+2. **Questions back.** One or two that only the contributor can answer, and what they expect to find. Any can be skipped.
+3. **Permission to search.** For each question the contributor chooses Stationhouse only, or Stationhouse and the web. The exact search words are shown first and can be changed.
+4. **Evidence.** Up to six sentences, each word for word with its source and link, sorted by whether they fit what the contributor expected. The link asks the browser to highlight the sentence.
+5. **A short answer** that names the quotes it rests on, where sources agree and differ, why it could be wrong, and what is missing.
+6. **Notes.** The contributor talks or types freely. Jarvis shortens this using only their words, and asks one question to take the thought further. Every note can be edited.
+7. **Saving.** Jarvis asks every time. A saved file goes in `Documents\Stationhouse\Research`, with the contributor's words, the quotes and Jarvis's suggestions under separate headings. Nothing is written without a yes.
+
+Some of this is enforced by the program and does not depend on the model:
+
+- The model picks quotes by number, so it cannot reword or invent one.
+- A sentence in the short answer must name a quote, share words with it, and contain no number that is missing from it. Otherwise it is listed as a guess with no source.
+- A shortened note that adds a word, or loses every doubt or a "not", is dropped, and the full words are kept.
+- Retracted papers are left out. A place that could not be searched is named.
+
+| Where it looks | What it gives |
+| --- | --- |
+| Stationhouse | Project pages, latest updates and findings |
+| [OpenAlex](https://openalex.org) | Research papers and preprints, by abstract |
+| [Wikipedia](https://www.wikipedia.org) | Background |
+| [Marginalia](https://marginalia-search.com) | Independent websites. Its shared key is often busy. A personal one can be set as `MARGINALIA_KEY` |
+| A link the contributor adds | One web page. PDFs are not read |
+
+**Limits.** Abstracts are read, not full papers. The checks above catch unsupported numbers and missing sources, but a sentence can still misread its quote. Whether a quote fits an idea is the model's judgment. Quotes should be read in their source before they are relied on.
 
 ---
 
@@ -134,9 +168,10 @@ There is no window and no button. A small light at the top of the screen shows t
 | --- | --- |
 | Ask something | Just say it. More words added while Jarvis is thinking change the question |
 | Move around | "Scroll down", "go to the bottom", "open Tasks", "open Stationhouse", "go back" |
+| Research a question | "I have a research question", "research whether..." Then "show me quote two", "search for...", "read my notes back", "finish" |
 | Find something on the screen | "Where is Settings?", "show me the Tasks tab" |
 | Check a result | "Check this result", "what's missing here?" Jarvis labels the claim, control, baseline, size and limits it can see, all at once, and names what it can't see. It looks for their words, so it does not judge whether they are any good |
-| Get tasks that suit them | "Can you suggest a task for me?" Jarvis asks about interests and time once, remembers the answer in `Documents\Stationhouse\.jarvis`, and picks from the tasks that are really open. "Forget what I told you" starts again |
+| Get tasks that suit them | "Can you suggest a task for me?" Jarvis asks about interests and time, and picks from the tasks that are really open. "Remember that" keeps the answer for next time in `Documents\Stationhouse\.jarvis`, and "forget what I told you" clears it |
 | See what is open | "What's open on Stationhouse?" |
 | Be shown where to go | "Walk me through starting a task", "show me around" |
 | Plan an experiment aloud | "Help me design an experiment" |
@@ -158,10 +193,11 @@ There is no window and no button. A small light at the top of the screen shows t
 
 When Jarvis starts, it asks what the person needs. It answers questions by default, in teal. It shows someone around only when asked to, and then the box, the light, the glow at the edges and a label that says "Showing you around" are amber until the guide ends. A question asked during a guide is answered in teal first.
 
-**Screen control** is off at first. Asking for it opens a card that says what it covers, and only a press on that card switches it on. While Jarvis works, the box and the edges are violet, and the label shows the step.
+**Screen control** is off at first. Asking for it opens a card that says what it covers, and only a press on that card switches it on. It is off again the next time Jarvis starts. While Jarvis works, the box and the edges are violet, and the label shows the step.
 
 - **It boxes each thing before pressing it.** The mouse pointer never moves, because Jarvis uses the names Windows gives to screen readers.
-- **Some presses need a yes on a card every time**: anything named like starting, claiming, submitting, posting, sending, installing, deleting or closing, any button without a name, most buttons on Stationhouse, changes in Windows Settings, and Enter outside a search box. A spoken yes does not count.
+- **Some presses need a yes on a card every time**: anything named like submitting, posting, sending, installing, deleting or closing, any button without a name, changes in Windows Settings, and Enter outside a search box. A spoken yes does not count.
+- **On Stationhouse it points, and the contributor presses.** Tabs, filters and links still open.
 - **Some things are never done**: typing in password or card fields, pressing payment buttons, and using command windows or password managers.
 - **Only words the person said are typed.** The model cannot make up a text, so research answers stay the contributor's own.
 - **The person comes first.** Moving the mouse, pressing a key, saying "stop" or pressing **Esc** twice ends the work.
@@ -171,8 +207,8 @@ These checks go by the names of buttons, so a misleading name can get past them.
 **Guides** show a checklist at the top right.
 
 - **Starting a task** boxes the real button for each step and moves on when the page changes. The contributor presses every button.
-- **Designing** asks about the six parts of a Stationhouse design, one at a time. It writes down what the person says, word for word, in `Documents\Stationhouse\DESIGN.md`, asks one question about the biggest gap, and runs `stationhouse design check` at the end. It continues where it stopped the next time.
-- **Reviewing** asks six questions about someone's result and keeps the answers in `REVIEW-NOTES.md`. Nothing is posted.
+- **Designing** asks about the six parts of a Stationhouse design, one at a time. It notes what the person says, word for word, and asks one question about the biggest gap. At the end it asks whether to save the words as `Documents\Stationhouse\DESIGN.md`, and then runs `stationhouse design check`. A saved design can be continued later.
+- **Reviewing** asks six questions about someone's result and offers to save the answers as `REVIEW-NOTES.md`. Nothing is posted.
 
 The steps and questions are fixed, so they do not depend on the language model. Only the follow-up question does.
 
@@ -185,7 +221,7 @@ The steps and questions are fixed, so they do not depend on the language model. 
 | Knowing the projects | When Jarvis starts, it reads each project's own page, latest update and findings through the Stationhouse tool. A question gets the few passages that share its words. |
 | Speaking | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open speech model (Apache-2.0), through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). It is downloaded once, about 205 MB. A Windows voice is used if it cannot run. |
 
-Sound, pictures and answers stay on the computer. The overlay, checklists, drawing on the screen, showing words before the voice, acting on short commands early, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
+Sound, pictures and answers stay on the computer. A web search in a research session sends only its search words, after a yes. The overlay, checklists, drawing on the screen, showing words before the voice, acting on short commands early, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
 
 - Everything visible on the main screen is read when a question is asked, including private messages.
 - Anyone near the microphone can be heard. The model is told to ignore talk that is meant for someone else, but it can get this wrong. Pause Jarvis when other people have not agreed to it.
