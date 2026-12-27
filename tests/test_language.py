@@ -28,7 +28,7 @@ def abroad(session):  # noqa: F811
 def test_the_search_and_the_checks_are_in_english_and_the_answer_is_in_both(abroad):
     s = abroad
     out = s.start(ASKED)
-    assert (out["question"], out["language"], out["code"]) == (ASKED, "Spanish", "es") and out["asks"][0]["shown"].startswith("ES ")
+    assert (out["question"], out["language"], out["code"]) == (ASKED, "Spanish", "es") and out["english"] == QUESTION and out["asks"][0]["shown"].startswith("ES ")
     assert "neurona" not in " ".join(out["searches"])
     out = s.look(True, wait=True)
     assert out["step"] == "ready" and out["quotes"] and not out["doing"]

@@ -428,7 +428,7 @@ class Session:
 
     def state(self) -> dict:
         with self.lock:
-            return {k: getattr(self, k) for k in ("step", "question", "asks", "searches", "web", "quotes", "result", "trouble", "doing", "error", "notes", "saved", "followed", "compared", "tried", "language", "code", "changes")} | {
+            return {k: getattr(self, k) for k in ("step", "question", "asks", "searches", "web", "quotes", "result", "trouble", "doing", "error", "notes", "saved", "followed", "compared", "tried", "english", "language", "code", "changes")} | {
                 "thinks": getattr(self.jarvis, "where", ""), "sources": [{k: s.get(k, "") for k in ("where", "title", "url", "date", "about")} | {"cite": reference(s)} for s in self.sources]}
 
     def _set(self, turn: int, **what) -> bool:

@@ -216,6 +216,7 @@ function researchPage(first) {
     pageText = s.step === "empty" ? "The user is about to write a research question." : `The user's research question: ${s.question}\nThe user's own thoughts: ${s.notes.map((n) => n.text).join(" | ") || "none yet"}\nQuotes from sources:\n` + s.quotes.map((q, i) => `${i + 1}. (${s.sources[q.source].title}) ${q.quote}`).join("\n");
     if (s.step === "empty") return root.replaceChildren(...askQuestion().flat().filter(Boolean), say);
     const left = el("div", {}, el("p", { className: "quiet" }, "Your question"), el("h1", { lang: s.code || "en", dir: "auto" }, s.question),
+      s.language ? el("div", { className: "row" }, el("p", { className: "quiet" }, `In English, Jarvis read this as: \u201c${s.english}\u201d`), s.step === "asking" ? button("That's not what I asked", () => { Object.keys(typed).forEach((k) => delete typed[k]); run({ do: "close" }); }) : null) : null,
       s.doing ? el("p", { className: "working", role: "status" }, s.doing + "…") : null, s.step === "asking" ? askBack() : null, s.step === "ready" || s.quotes.length ? evidence() : null, say);
     const at = document.activeElement?.id;
     root.replaceChildren(s.step === "asking" || s.step === "thinking" ? left : el("div", { className: "two" }, left, notes()));
