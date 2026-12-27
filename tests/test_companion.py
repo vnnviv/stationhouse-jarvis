@@ -145,6 +145,13 @@ class Desk:
     def front_window(self):
         return None
 
+    def title(self, window):
+        return "kind-words.pdf - Personal - Microsoft Edge"
+
+    def screen_changed(self, path, before):
+        now = str(self.lines).encode()
+        return now != before, now
+
     def photograph(self, path):
         Path(path).write_bytes(b"bmp")
 

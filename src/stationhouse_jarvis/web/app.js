@@ -96,6 +96,11 @@ const session = (body) => api("/api/session", body && JSON.stringify(body));
 const FIT = { supports: "Fits what you expected", against: "Goes against what you expected", mixed: "Partly fits", background: "Background", answers: "About your question" };
 let researchTimer = 0, online = null;
 
+function copy(label, text) {
+  const b = button(label, async () => { try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Your browser didn't allow it"; } setTimeout(() => { b.textContent = label; }, 1600); });
+  return b;
+}
+
 function researchPage(first) {
   const root = el("div", { className: "research" }), say = el("p", { role: "status", className: "err" });
   let s = first, shown = "", push = "";
@@ -126,24 +131,32 @@ function researchPage(first) {
     box.append(again); return box;
   }
 
+  // Papers Jarvis read from the screen. There is nothing to import: they open a paper as usual and say so.
+  function shown_me() {
+    if (!s.mine.length) return el("p", { className: "quiet" }, "Have a paper open already? Say \u201cread the paper on my screen\u201d, and Jarvis reads it with you.");
+    return el("div", {}, el("p", { className: "quiet" }, `Jarvis read ${s.mine.length === 1 ? "this paper" : "these papers"} on your screen, and forgets ${s.mine.length === 1 ? "it" : "them"} when it closes:`), el("ul", {}, s.mine.map((p) => el("li", {}, p.title))), button("Forget now", () => run({ do: "drop" }), "plain"));
+  }
+
   function askQuestion() {
     const q = area("Your research question", "", 3, { id: "question", placeholder: "For example: does changing one neuron change what a model says?" });
-    const go = button("Start", act(() => go, async () => { if (q.value.trim()) { go.textContent = "Thinking of what to ask you…"; if (!await run({ do: "start", question: q.value })) go.textContent = "Start"; } else q.focus(); }), "main");
-    return [el("h1", {}, "What do you want to find out?"), el("p", {}, "I'll ask a few questions, look things up, and show you exactly what each source says. The thinking and the notes stay yours."), q, el("div", { className: "row" }, go, mic(add(q))), online && thinking()];
+    const quick = el("input", { type: "checkbox", role: "switch", id: "quick", checked: s.quick || localStorage.quick === "yes", on: { change: () => { localStorage.quick = quick.checked ? "yes" : "no"; } } });
+    const go = button("Start", act(() => go, async () => { if (q.value.trim()) { go.textContent = "Thinking of what to ask you…"; if (!await run({ do: "start", question: q.value, quick: quick.checked })) go.textContent = "Start"; } else q.focus(); }), "main");
+    return [el("h1", {}, "What do you want to find out?"), el("p", {}, "I'll ask a few questions, look things up, and show you exactly what each source says. The thinking and the notes stay yours. You can ask in your own language."), q, el("div", { className: "row" }, go, mic(add(q))), el("label", { className: "choice", htmlFor: "quick" }, quick, el("span", {}, "Go straight to the search", el("small", { className: "quiet" }, "Skips the questions back. For when you know the field."))), shown_me(), online && thinking()];
   }
 
   const typed = {};
   function askBack() {
-    const boxes = s.asks.map((a, i) => { const t = area(a.ask, typed[i] ?? a.said, 2, { id: "ask" + i, on: { input: (e) => { typed[i] = e.target.value; } } }); return el("div", { className: "ask" }, el("label", { htmlFor: "ask" + i }, a.ask), t, el("div", { className: "row" }, mic(add(t)))); });
+    const boxes = s.asks.map((a, i) => { const ask = a.shown || a.ask, t = area(ask, typed[i] ?? a.said, 2, { id: "ask" + i, on: { input: (e) => { typed[i] = e.target.value; } } }); return el("div", { className: "ask" }, el("label", { htmlFor: "ask" + i, lang: a.shown ? s.code : "", dir: "auto" }, ask), t, el("div", { className: "row" }, mic(add(t)))); });
     const words = s.searches.map((w, i) => el("input", { type: "text", value: typed["w" + i] ?? w, "aria-label": `Search words ${i + 1}`, on: { input: (e) => { typed["w" + i] = e.target.value; } } }));
     const look = async (web) => {
       for (let i = 0; i < s.asks.length; i++) { const v = (typed[i] ?? s.asks[i].said).trim(); if (v !== s.asks[i].said && !await run({ do: "reply", number: i, said: v })) return; }
-      await run({ do: "look", web, searches: words.map((w) => w.value) });
+      await run({ do: "look", web, searches: words.map((w) => w.value), since: web ? since.value.trim() : "" });
     };
-    return [el("h2", {}, "First, what do you think?"), el("p", { className: "quiet" }, "Skip any you like. Your answers help sort the evidence, and they stay in your notes as your own words."), boxes,
-      el("section", {}, el("h2", {}, "Where may I look this time?"), el("p", {}, s.thinks ? `The search uses only these words. Change them if you like. Your question and answers also go to ${s.thinks}, because you turned the online model on.` : "For a web search, only these words leave your computer. Change them if you like."), el("div", { className: "row words" }, words),
-        el("div", { className: "row" }, button("Stationhouse and the web", () => look(true), "main"), button("Stationhouse only", () => look(false))),
-        el("p", { className: "quiet" }, "The web means research papers (OpenAlex), Wikipedia, and websites (through Marginalia, or Hacker News when that is busy)."))];
+    const since = el("input", { type: "text", inputMode: "numeric", pattern: "(19|20)[0-9]{2}(-[0-9]{2}-[0-9]{2})?", maxLength: 10, id: "since", value: typed.since ?? s.since, placeholder: "2024", on: { input: (e) => { typed.since = e.target.value; } } });
+    return [boxes.length ? [el("h2", {}, "First, what do you think?"), el("p", { className: "quiet" }, "Skip any you like. Your answers help sort the evidence, and they stay in your notes as your own words."), boxes] : null,
+      el("section", {}, el("h2", {}, "Where may I look this time?"), el("p", {}, s.thinks ? `The search uses only these words. Change them if you like. Your question and answers also go to ${s.thinks}, because you turned the online model on.` : "For a web search, only these words leave your computer. Change them if you like."), el("div", { className: "row words" }, words), el("div", { className: "row" }, el("label", { htmlFor: "since" }, "Only papers since"), since, el("span", { className: "quiet" }, "A year, if you like. This leaves out Stationhouse, websites and Wikipedia.")),
+        el("div", { className: "row" }, button("Stationhouse and the web", () => look(true), "main"), button(s.mine.length ? "Stationhouse and my papers" : "Stationhouse only", () => look(false))), shown_me(),
+        el("p", { className: "quiet" }, "The web means research papers (OpenAlex, or arXiv when that is busy), Wikipedia, and websites (through Marginalia, or Hacker News when that is busy)."))];
   }
 
   function evidence() {
@@ -151,21 +164,43 @@ function researchPage(first) {
     const cite = (ns) => ns.map((n) => el("a", { href: "#", className: "cite", "aria-label": `Quote ${n}`, on: { click: (e) => { e.preventDefault(); const q = document.getElementById("quote" + n); q?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); q?.focus({ preventScroll: true }); } } }, String(n)));
     if (s.error) out.push(el("p", { className: "err" }, s.error));
     if (!s.quotes.length && !s.error && !r.near) out.push(section("Nothing answers this yet", el("p", {}, "I didn't find a source that says something about your question. Try other search words, or add a page you know. It can also be a real gap that nobody has studied.")));
-    if (r.answer.length) out.push(section("Short answer", el("div", { className: "note jarvis" }, r.answer.map((a) => el("p", {}, a.text, " ", cite(a.from))), (r.but || []).map((a) => el("p", {}, a.text, " ", cite(a.from))), el("p", { className: "quiet" }, "Written by Jarvis from the quotes below. Check it against them."))));
+    const tr = r.translated || {}, own = (text, props = {}) => text ? el("p", { lang: s.code, dir: "auto", ...props }, text) : null;
+    const line = (a, mine) => mine ? [el("p", { lang: s.code, dir: "auto" }, mine, " ", cite(a.from)), el("p", { className: "quiet" }, a.text)] : el("p", {}, a.text, " ", cite(a.from));
+    if (r.answer.length) out.push(section("Short answer", el("div", { className: "note jarvis" }, r.answer.map((a, i) => line(a, tr.answer?.[i])), (r.but || []).map((a, i) => line(a, tr.but?.[i])), s.language && tr.answer ? el("p", { className: "quiet" }, `Checked in English, then translated into ${s.language} by Jarvis. A translation can be wrong, so the English is under it.`) : null, el("p", { className: "quiet" }, "Written by Jarvis from the quotes below. Check it against them."))));
     else if (r.near) out.push(section("Nothing answers this directly", r.unseen ? el("p", {}, `No source I found mentions \u201c${r.unseen}\u201d, so check the name or try another one.`) : null, el("p", {}, (s.quotes.length ? "These are the closest lines I found. " : "") + "Try other search words, or add a page you know. It can also be a real gap that nobody has studied.")));
     else if (s.quotes.length && !s.error) out.push(el("p", {}, "The quotes below are about your question, but I couldn't sum them up in a way they support."));
-    const compare = [r.agree && ["Where sources agree", r.agree], r.disagree && ["Where they differ", r.disagree], r.alone && ["Only one source", "There is nothing to compare it with, so treat it carefully."], r.unsure && ["Why it could be wrong", r.unsure], r.missing && ["What's missing", r.missing]].filter(Boolean);
-    if (compare.length) out.push(section("How sure is this?", el("p", { className: "quiet" }, "Jarvis's reading of the quotes, which it can get wrong."), el("dl", { className: "compare" }, compare.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))));
+    const compare = [r.agree && ["Where sources agree", r.agree, tr.agree], r.disagree && ["Where they differ", r.disagree, tr.disagree], r.alone && ["Only one source", "There is nothing to compare it with, so treat it carefully."], r.unsure && ["Why it could be wrong", r.unsure, tr.unsure], r.missing && ["What's missing", r.missing, tr.missing]].filter(Boolean);
+    if (compare.length) out.push(section("How sure is this?", el("p", { className: "quiet" }, "Jarvis's reading of the quotes, which it can get wrong."), el("dl", { className: "compare" }, compare.map(([k, v, mine]) => el("div", {}, el("dt", {}, k), el("dd", {}, own(mine), mine ? el("p", { className: "quiet" }, v) : v))))));
     if (r.loose?.length) out.push(section("Jarvis's guesses, with no source", el("ul", {}, r.loose.map((t) => el("li", {}, t)))));
-    if (s.quotes.length) out.push(section("What the sources say, word for word", el("ol", { className: "quotes" }, s.quotes.map((q, i) => { const src = s.sources[q.source]; return el("li", { id: "quote" + (i + 1), tabIndex: -1 }, el("blockquote", {}, q.quote),
-      el("p", { className: "quiet" }, el("span", { className: "fit " + q.fit }, FIT[q.fit]), ` ${src.where} · ${src.title}${src.date ? " · " + src.date : ""}${src.about ? " · " + src.about : ""}`), link("Read it in the source", q.link, "button")); }))));
+    if (s.quotes.length) out.push(section("What the sources say, word for word", el("ol", { className: "quotes" }, s.quotes.map((q, i) => { const src = s.sources[q.source]; return el("li", { id: "quote" + (i + 1), tabIndex: -1 }, el("blockquote", {}, q.quote), q.translated && [el("p", { className: "quiet" }, `Translated into ${s.language} by Jarvis:`), own(q.translated)],
+      el("p", { className: "quiet" }, el("span", { className: "fit " + q.fit }, FIT[q.fit]), ` ${src.where} · ${src.title}${src.date ? " · " + src.date : ""}${src.about ? " · " + src.about : ""}`), el("div", { className: "row" }, link("Read it in the source", q.link, "button"), copy("Copy the reference", src.cite), src.where === "Paper" && s.step === "ready" && button("Later papers that cite it", () => run({ do: "follow", number: q.source, later: true })), src.where === "Paper" && s.step === "ready" && button("Papers it builds on", () => run({ do: "follow", number: q.source, later: false })))); }))));
+    const first = s.quotes[0]?.source, second = s.quotes.find((q) => q.source !== first)?.source ?? s.sources.findIndex((_, i) => i !== first);
+    if (s.compared?.rows.length) out.push(section("Side by side, word for word", el("div", { className: "side", tabIndex: 0, role: "region", ariaLabel: "Two sources side by side" }, el("table", {}, el("thead", {}, el("tr", {}, el("td"), s.compared.sources.map((n) => el("th", { scope: "col" }, s.sources[n].title)))),
+      el("tbody", {}, s.compared.rows.map((r) => el("tr", {}, el("th", { scope: "row" }, r.about), r.quotes.map((t) => el("td", {}, t ? `\u201c${t}\u201d` : el("span", { className: "quiet" }, "The part I read doesn't say"))))))))));
+    if (first !== undefined && second >= 0 && s.step === "ready") {
+      const pickOne = (at, label) => { const x = el("select", { "aria-label": label }, s.sources.map((src, i) => el("option", { value: i, selected: i === at }, src.title.slice(0, 70)))); return x; };
+      const one = pickOne(first, "First source"), two = pickOne(second, "Second source");
+      out.push(section(s.compared?.rows.length ? "Compare two others" : "Compare two sources", el("div", { className: "row" }, one, two, button("Put them side by side", () => one.value !== two.value ? run({ do: "compare", one: +one.value, two: +two.value }) : two.focus()))));
+    }
+    if (s.table?.rows.length) out.push(section("Your papers in a table, word for word", el("div", { className: "side", tabIndex: 0, role: "region", ariaLabel: "Your papers in a table" }, el("table", {}, el("thead", {}, el("tr", {}, ["Source", "What they studied", "What they found", "What limits it", s.table.own].filter(Boolean).map((h) => el("th", { scope: "col" }, h)))),
+      el("tbody", {}, s.table.rows.map((r) => el("tr", {}, el("th", { scope: "row" }, link(s.sources[r.source].title, s.sources[r.source].url) || s.sources[r.source].title), [r.tested, r.found, r.limit, ...(s.table.own ? [r.own] : [])].map((t) => el("td", {}, t ? `\u201c${t}\u201d` : el("span", { className: "quiet" }, "Not in the part I read")))))))), el("p", { className: "quiet" }, "Jarvis picks the sentences and can pick a wrong one. When you save, this goes in a file that Excel and Google Sheets open.")));
+    if (s.sources.length && s.step === "ready") {
+      const own = el("input", { type: "text", maxLength: 80, "aria-label": "One more column", placeholder: "One more column, if you like: which models" });
+      out.push(section(s.table ? "Make the table again" : "Put your papers in a table", el("div", { className: "row" }, own, button("Make the table", () => run({ do: "table", own: own.value.trim() })))));
+    }
+    const t = s.tried;
+    if (t) out.push(section("Has someone tried your idea?", el("p", {}, `Your idea: \u201c${t.idea}\u201d`), t.rows.length ? el("ul", {}, t.rows.map((x) => el("li", {}, el("strong", {}, x.how === "same" ? "Looks the same: " : "Close: "), link(x.title, x.link) || x.title, x.date ? ` (${x.date})` : "", x.quote ? el("blockquote", {}, x.quote) : null)))
+      : el("p", {}, `None of the ${t.looked} I looked at seemed like it. That doesn't prove it's new.`), t.why ? el("p", { className: "quiet" }, t.why) : null, el("p", { className: "quiet" }, `Searched ${t.web ? "Stationhouse and papers" : "Stationhouse only"} for: ${t.searches.join(", ")}. Jarvis judges how close they are, and can get it wrong.`)));
+    const f = s.followed;
+    if (f) out.push(el("div", { className: "finding", role: "status" }, el("p", {}, f.why ? `I couldn't follow \u201c${f.title}\u201d. ${f.why}` : !f.looked ? `OpenAlex lists no ${f.later ? "papers that cite" : "references for"} \u201c${f.title}\u201d that I can read.`
+      : `I looked at ${f.looked} ${f.later ? "later papers that cite" : "papers cited by"} \u201c${f.title}\u201d. ${f.added ? `${f.added === 1 ? "One quote was" : f.added + " quotes were"} added, starting at number ${f.first + 1}. The short answer was written before that.` : `None of their abstracts has a sentence that answers your question. The most cited one is ${f.top}.`}`)));
     const rest = s.sources.filter((_, i) => !s.quotes.some((q) => q.source === i));
     if (rest.length) out.push(el("details", {}, el("summary", {}, `${rest.length} more ${rest.length === 1 ? "source" : "sources"} I looked at`), el("ul", {}, rest.map((x) => el("li", {}, link(x.title, x.url) || x.title, el("span", { className: "quiet" }, ` ${x.where}${x.about ? " · " + x.about : ""}`))))));
     if (s.trouble.length) out.push(el("div", { className: "finding" }, el("p", {}, "Some places couldn't be searched, so something may be missing:"), el("ul", {}, s.trouble.map((t) => el("li", {}, t)))));
     const again = el("input", { type: "text", "aria-label": "New search words", placeholder: "Other search words" }), page = el("input", { type: "url", "aria-label": "Link to a page", placeholder: "https:// link to a page you trust" });
     const more = button("Search again", () => again.value.trim() ? run({ do: "look", web: !!s.web, searches: [again.value] }) : again.focus());
     const use = button("Add this page", act(() => use, async () => { if (page.value.trim()) await run({ do: "page", url: page.value.trim() }); else page.focus(); }));
-    out.push(section("Look further", el("div", { className: "row" }, again, more), el("div", { className: "row" }, page, use), el("p", { className: "quiet" }, s.web ? "This searches the web again, as you allowed for this question." : "This stays on Stationhouse. A page you add is read from the web.")));
+    out.push(section("Look further", el("div", { className: "row" }, again, more), el("div", { className: "row" }, page, use), el("p", { className: "quiet" }, s.web ? `This searches ${s.since ? "for papers since " + s.since : "the web"} again, as you allowed for this question.` : "This stays on Stationhouse. A page you add is read from the web.")));
     return out;
   }
 
@@ -180,10 +215,10 @@ function researchPage(first) {
     }), "main");
     const rows = s.notes.map((n, i) => { const t = area(`Note ${i + 1}`, n.text, Math.max(1, Math.ceil(n.text.length / 38)));
       t.addEventListener("change", () => run({ do: "write", notes: s.notes.map((m, j) => j === i ? t.value : m.text) }));
-      return el("li", {}, t, el("div", { className: "row" }, button("Remove", () => run({ do: "write", notes: s.notes.filter((_, j) => j !== i).map((m) => m.text) }), "plain"), n.said && n.said !== n.text && el("details", {}, el("summary", {}, "What you said"), el("p", {}, n.said)))); });
+      return el("li", {}, t, el("div", { className: "row" }, s.step === "ready" && button("Has someone tried this?", () => run({ do: "tried", idea: n.text }), "plain"), button("Remove", () => run({ do: "write", notes: s.notes.filter((_, j) => j !== i).map((m) => m.text) }), "plain"), n.said && n.said !== n.text && el("details", {}, el("summary", {}, "What you said"), el("p", {}, n.said)))); });
     return el("section", { className: "mine", "aria-label": "My notes" }, el("h2", {}, "My notes"), el("p", { className: "quiet" }, "Only your own words go here. I just shorten them, and you can change anything."),
       rows.length > 0 && el("ul", { className: "notes" }, rows), push && el("p", { className: "push" }, push), box, el("div", { className: "row" }, keep, mic(add(box))),
-      el("div", { className: "saving" }, el("h3", {}, "Save this session?"), s.saved ? el("p", {}, "Saved to ", el("code", {}, s.saved)) : el("p", { className: "quiet" }, "Nothing is saved yet. A file would hold your notes first, then the quotes with their links, then what Jarvis suggested, each under its own heading."),
+      el("div", { className: "saving" }, el("h3", {}, "Save this session?"), s.saved ? el("p", {}, "Saved to ", el("code", {}, s.saved)) : el("p", { className: "quiet" }, "Nothing is saved yet. A file would hold your notes first, then the quotes with their links, then what Jarvis suggested, each under its own heading. The references go in a second file that Zotero and Overleaf can read."),
         el("div", { className: "row" }, !s.saved && button("Save to my Documents", async () => { document.activeElement?.blur(); await run({ do: "save" }); }, "main"), button(s.saved ? "Start a new question" : "Don't save, start over", () => {
           if (s.saved || !s.notes.length && !s.asks.some((a) => a.said) || root.dataset.sure) { delete root.dataset.sure; Object.keys(typed).forEach((k) => delete typed[k]); thought = ""; push = ""; run({ do: "close" }); }
           else { root.dataset.sure = "1"; say.textContent = "This clears your notes. Press it again if you're sure."; }
@@ -194,7 +229,8 @@ function researchPage(first) {
     shown = s.changes;
     pageText = s.step === "empty" ? "The user is about to write a research question." : `The user's research question: ${s.question}\nThe user's own thoughts: ${s.notes.map((n) => n.text).join(" | ") || "none yet"}\nQuotes from sources:\n` + s.quotes.map((q, i) => `${i + 1}. (${s.sources[q.source].title}) ${q.quote}`).join("\n");
     if (s.step === "empty") return root.replaceChildren(...askQuestion().flat().filter(Boolean), say);
-    const left = el("div", {}, el("p", { className: "quiet" }, "Your question"), el("h1", {}, s.question),
+    const left = el("div", {}, el("p", { className: "quiet" }, "Your question"), el("h1", { lang: s.code || "en", dir: "auto" }, s.question),
+      s.language ? el("div", { className: "row" }, el("p", { className: "quiet" }, `In English, Jarvis read this as: \u201c${s.english}\u201d`), s.step === "asking" ? button("That's not what I asked", () => { Object.keys(typed).forEach((k) => delete typed[k]); run({ do: "close" }); }) : null) : null,
       s.doing ? el("p", { className: "working", role: "status" }, s.doing + "…") : null, s.step === "asking" ? askBack() : null, s.step === "ready" || s.quotes.length ? evidence() : null, say);
     const at = document.activeElement?.id;
     root.replaceChildren(s.step === "asking" || s.step === "thinking" ? left : el("div", { className: "two" }, left, notes()));

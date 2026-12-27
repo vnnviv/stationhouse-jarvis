@@ -1,7 +1,7 @@
 """Jarvis's own AI: an engine that runs the language model, and the model itself, both on this computer.
 
 Nothing is downloaded until the person says yes, on a card or with a button. The engine is Ollama. One that is already on the
-computer is used first. Otherwise Jarvis fetches the parts it needs, about 38 of 1,800 MB, from Ollama's own release, and checks
+computer is used first. Otherwise Jarvis fetches the parts it needs, about 38 of 1,800 MB on Windows and 63 of 200 MB on a Mac, from Ollama's own release, and checks
 each file against a known fingerprint before it can run. The engine then fetches the model, and checks it too.
 """
 from __future__ import annotations
@@ -15,11 +15,13 @@ import platform as computer
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from importlib.resources import files
 from pathlib import Path
 
@@ -28,8 +30,11 @@ from . import platform, voice
 USUAL = "http://127.0.0.1:11434"  # where someone's own Ollama answers
 PORT = 11435  # where the one that Jarvis starts answers
 _ENGINE = json.loads(files(__package__).joinpath("engine.json").read_text(encoding="utf-8"))
-SOURCE = f"https://github.com/ollama/ollama/releases/download/v{_ENGINE['version']}/ollama-windows-amd64.zip"
-FILES: dict[str, str] = _ENGINE["files"]  # name in the download: SHA-256
+MAC = sys.platform == "darwin"
+_ARM = sys.platform == "win32" and computer.machine().upper() == "ARM64"  # Windows laptops with a Snapdragon chip
+SOURCE = f"https://github.com/ollama/ollama/releases/download/v{_ENGINE['version']}/" + ("ollama-darwin.tgz" if MAC else "ollama-windows-arm64.zip" if _ARM else "ollama-windows-amd64.zip")
+FILES: dict[str, str] = _ENGINE["mac" if MAC else "windows-arm64" if _ARM else "files"]  # name in the download: SHA-256
+LINKS: dict[str, str] = _ENGINE["mac-links"] if MAC else {}  # other names for some of them
 SPACE = 5  # GB on the disk for the engine and the model, with some to spare
 TRIES = 3  # an interrupted download goes on where it stopped
 
@@ -40,7 +45,7 @@ def folder() -> Path:
 
 def program() -> str | None:
     """The engine on this computer: the person's own Ollama, or the one that Jarvis fetched."""
-    for path in (shutil.which("ollama"), os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe"), folder() / "ollama.exe"):
+    for path in (shutil.which("ollama"), os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe"), "/Applications/Ollama.app/Contents/Resources/ollama", folder() / ("ollama" if MAC else "ollama.exe")):
         if path and os.path.exists(path):
             return str(path)
     return None
@@ -85,19 +90,47 @@ def fetch(tell=lambda part: None) -> None:
     if folder().exists():
         return
     part = folder().with_suffix(".part")
+    if SOURCE.endswith(".tgz"):
+        _unpack(part, tell)
+        part.replace(folder())
+        return
     with zipfile.ZipFile(io.BufferedReader(_Far(SOURCE), 4 << 20)) as z:
         done, total = 0, sum(z.getinfo(name).compress_size for name in FILES)
         for name, known in FILES.items():
             path = part / name
             if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != known:
-                data = z.read(name)
-                if hashlib.sha256(data).hexdigest() != known:
-                    raise OSError(f"{name} did not match its fingerprint, so it was not saved")
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(data)
+                _keep(path, z.read(name), known)
             done += z.getinfo(name).compress_size
             tell(done / total)
     part.replace(folder())
+
+
+def _keep(path: Path, data: bytes, known: str) -> None:
+    if hashlib.sha256(data).hexdigest() != known:
+        raise OSError(f"{path.name} did not match its fingerprint, so it was not saved")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def _unpack(part: Path, tell) -> None:
+    """The Mac archive has to be read from its start, so stop as soon as everything that is needed has come. The large parts at its end aren't."""
+    left = dict(FILES)
+    with urllib.request.urlopen(SOURCE, timeout=60) as r:
+        with tarfile.open(fileobj=r, mode="r|gz") as t:
+            for one in t:
+                name = one.name.removeprefix("./")
+                if not one.isfile() or name not in left:
+                    continue
+                _keep(part / name, t.extractfile(one).read(), left.pop(name))
+                (part / name).chmod(0o755)
+                tell(1 - len(left) / len(FILES))
+                if not left:
+                    break
+    if left:
+        raise OSError("the download has parts missing")
+    for name, to in LINKS.items():  # from Jarvis's own list, never from the archive
+        (part / name).unlink(missing_ok=True)
+        (part / name).symlink_to(to)
 
 
 def answers(url: str) -> bool:
@@ -161,7 +194,7 @@ class Brain:
         """Whether Jarvis can get what is missing. A server that someone chose themselves is left alone."""
         if self.jarvis.ollama not in (USUAL, f"http://127.0.0.1:{PORT}"):
             return False
-        return bool(program()) or answers(self.jarvis.ollama) or (sys.platform == "win32" and computer.machine().upper() == "AMD64")
+        return bool(program()) or answers(self.jarvis.ollama) or MAC or (sys.platform == "win32" and computer.machine().upper() in ("AMD64", "ARM64"))
 
     def state(self) -> dict:
         return {"doing": self.doing, "percent": int(self.part * 100), "trouble": self.trouble}
@@ -182,7 +215,7 @@ class Brain:
             self.trouble, self.part, self.doing = "", 0.0, "Getting ready"
             self._get()
             return True
-        except (OSError, ValueError, KeyError, zipfile.BadZipFile, platform.StationhouseError) as e:
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile, tarfile.TarError, EOFError, zlib.error, platform.StationhouseError) as e:
             print(f"getting the AI failed: {type(e).__name__}: {e}", file=sys.stderr)
             self.trouble = str(e) if isinstance(e, platform.StationhouseError) else "The download stopped. Check your internet connection, then try again. It goes on where it stopped."
             return False
@@ -207,7 +240,7 @@ class Brain:
                 self._again(lambda: fetch(self._tell))
             self.doing, self.part = "Starting the engine", 0.0
             if not (url := start(self.jarvis.graphics)):
-                raise platform.ModelProblem("The engine for my AI didn't start. Windows may have blocked it, or the computer may be very busy.")
+                raise platform.ModelProblem("The engine for my AI didn't start. Your computer may have blocked it, or the computer may be very busy.")
             self.jarvis.ollama, self.jarvis.own = url, True
         if not self.has_model():
             self.doing, self.part = "Getting the AI", 0.0
@@ -218,7 +251,7 @@ class Brain:
         for left in reversed(range(TRIES)):
             try:
                 return step()
-            except (OSError, zipfile.BadZipFile) as e:
+            except (OSError, zipfile.BadZipFile, tarfile.TarError, EOFError, zlib.error) as e:
                 if not left or isinstance(e, urllib.error.HTTPError) and e.code < 500:
                     raise
                 print(f"trying again: {e}", file=sys.stderr)

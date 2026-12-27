@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -234,13 +235,23 @@ def in_session(session: research.Session, what: dict) -> dict:
     """One step of a research session, asked for by the page."""
     do = what["do"]
     if do == "start":
-        return session.start(str(what["question"]))
+        return session.start(str(what["question"]), what.get("quick") is True)
     if do == "reply":
         return session.reply(int(what["number"]), str(what["said"]))
     if do == "look":
-        return session.look(what["web"] is True, what.get("searches"))
+        return session.look(what["web"] is True, what.get("searches"), since=str(what["since"]) if "since" in what else None)
     if do == "page":
         return session.add_page(str(what["url"]))
+    if do == "drop":
+        return session.drop_mine()
+    if do == "follow":
+        return session.follow(int(what["number"]), what["later"] is True)
+    if do == "compare":
+        return session.compare(int(what["one"]), int(what["two"]))
+    if do == "table":
+        return session.lay_out(str(what.get("own", "")))
+    if do == "tried":
+        return session.look_for_same(str(what["idea"]))
     if do == "think":
         return session.think(str(what["said"]))
     if do == "push":
@@ -386,7 +397,17 @@ def serve(jarvis: Jarvis, port: int = 0) -> ThreadingHTTPServer:
 
 
 def memory_left() -> float | None:
-    """Free memory in GB, or None where Windows can't be asked."""
+    """Free memory in GB, or None where the computer can't be asked."""
+    try:
+        if sys.platform == "linux":
+            with open("/proc/meminfo", encoding="ascii") as f:
+                return int(re.search(r"MemAvailable:\s+(\d+)", f.read())[1]) / 2**20
+        if sys.platform == "darwin":
+            out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
+            size = int(re.search(r"page size of (\d+)", out)[1])
+            return size * sum(int(n) for n in re.findall(r"^Pages (?:free|inactive|speculative|purgeable):\s+(\d+)", out, re.M)) / 2**30
+    except (OSError, TypeError, ValueError, subprocess.SubprocessError):
+        return None
     if sys.platform != "win32":
         return None
     import ctypes

@@ -147,6 +147,17 @@ def program(pid: int) -> str:
     return path.value.rsplit("\\", 1)[-1].lower().removesuffix(".exe") if known else ""
 
 
+def title(window: int) -> str:
+    """What a window calls itself, such as the name of the paper that is open in it."""
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    name = ctypes.create_unicode_buffer(300)
+    user.GetWindowTextW(window, name, 300)
+    return name.value
+
+
 def front_page() -> tuple | None:
     """The window in use and its title, when it is a web browser. The title only tells when another page opens."""
     from ctypes import wintypes

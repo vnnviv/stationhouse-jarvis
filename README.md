@@ -42,7 +42,7 @@ A small light appears at the top of the screen, and Jarvis says hello. Then just
 
 **Jarvis brings its own AI.** If the computer has none, a card asks before anything is downloaded, about 3.4 GB in total, once. The model is Qwen 3.5 (4B, Apache 2.0). It runs in [Ollama](https://github.com/ollama/ollama) (MIT), and Jarvis fetches only the parts of it that it needs and checks each file against a known fingerprint. To do it later, say "set up your AI" or press the button on the research page. An Ollama that is already installed is used instead.
 
-- **Without a microphone, or on a Mac or Linux:** add `--guide-only` to the last line. Only the research page opens, in the browser. On a Mac or Linux, install [Ollama](https://ollama.com/download) first.
+- **Without a microphone, or on a Mac or Linux:** add `--guide-only` to the last line. Only the research page opens, in the browser. On a Mac (macOS 14 or newer) its button sets up the AI, as on Windows. On Linux, install [Ollama](https://ollama.com/download) first.
 - **With a built-in graphics chip:** add `--graphics`. On one laptop, answers then started 2 to 3 times sooner.
 - **With too little memory:** an open model can run online with a free key. It is off until someone turns it on. See [A research session](#a-research-session).
 
@@ -67,13 +67,13 @@ It started as an add-on for [OpenUltron](https://github.com/codeWithNitish01/Ope
 - **Jarvis on the screen** (Windows): it listens without a button, answers aloud, and puts a box around the thing it is talking about.
 - **Offers**: when Jarvis starts, when a Stationhouse page stays open, and after a research session, it may suggest one next step.
 - **Screen control** (Windows, off until allowed): it presses buttons, types the person's words, opens apps and websites, and works through a goal in several steps.
-- **Its own AI** (Windows): Jarvis fetches and runs its engine and model itself, after a yes. The model is a general one, not one trained on Stationhouse.
+- **Its own AI** (Windows and Mac): Jarvis fetches and runs its engine and model itself, after a yes. The model is a general one, not one trained on Stationhouse.
 - An **evidence test** of 75 labelled sentences: does a model tell an answer from a sentence that only sounds like one?
 
 **Not implemented**
 
 - Anything that changes Stationhouse without the contributor. The tools are read-only. On Stationhouse, screen control only points at such buttons, and the contributor presses them. Jarvis does not write design-review answers or incident assessments.
-- A tested choice of model for research sessions. The tests below cover choosing a tool and judging single sentences. No measured results exist yet for whole answers, or for how `gpt-oss-120b` compares.
+- A test of whole answers. The model tests below cover choosing a tool, judging single sentences and choosing papers. No measured results exist yet for whole answers, or for how `gpt-oss-120b` compares.
 - Fine-tuning. Jarvis knows Stationhouse by reading its project pages each time it starts. The language model itself has not been trained on them.
 
 **What changed on the `research-session` branch**
@@ -149,7 +149,16 @@ Jarvis says what it is doing while it searches, and says when it is the contribu
 More things to say during a session:
 
 - **A follow-up**, such as "what was the sample size in that one?". It is answered from the quotes and the source, not from the screen.
-- **"Read the whole paper."** For papers on arXiv that have a web version, Jarvis reads all of it, and later answers use the parts that fit the question.
+- **"Who cites this?" and "What does it build on?"** Jarvis looks at up to 25 papers that cite the one they are on, or that it cites. A sentence that answers the question is added as a quote, checked like the others.
+- **"Has anyone tried this?"** Jarvis takes the contributor's last note, or the idea they name, and looks for earlier work that did the same. It shows the closest ones with a sentence from each. Finding none is never called proof that an idea is new.
+- **"Skip the questions."** For someone who knows the field. Jarvis goes straight to asking where it may search, and uses only their own words. "Always skip the questions" keeps it that way, and "ask me questions first" brings them back. The research page has a switch for it.
+- **"Only papers since 2023"**, or "from the last two years". This leaves out Wikipedia, websites and Stationhouse, which don't say when they were written. "Any year" takes the limit away.
+- **"What's new since last time?"** Jarvis opens the last saved question and looks only for papers published since then. It starts a month earlier, because some papers are listed late, and leaves out the ones that were quoted before. A paper whose record gives only a year can be missed.
+- **"Put them in a table."** Up to eight sources, one in each row: what they studied, what they found and what limits it, plus one more thing the contributor names, as in "make a table with which models they used". Each cell is the source's own sentence, or says that the part it read has none. Saving puts it in a `.csv` file for Excel or Google Sheets.
+- **"Compare the two."** Jarvis puts two sources side by side: what they studied, what they found and what limits it. Each part is one of the source's own sentences, or a note that the part it read doesn't say. The contributor judges the difference.
+- **"Read the paper on my screen."** With a paper open in a browser or a PDF reader, Jarvis scrolls through it and reads each screen, one or two columns, as a person would. There is nothing to import, and it works without a research question too. If it can't move the window, it reads along while the contributor scrolls, until they say "I'm done". The pictures are deleted as soon as they are read, and the paper is forgotten when Jarvis closes. Letters and numbers can be misread, so quotes from the screen are marked and should be checked on the page.
+- **"Read the whole paper."** Jarvis reads all of it: arXiv's web version or PDF, or the free copy that OpenAlex knows of. Later answers use the parts that fit the question.
+- **A question in another language**, typed on the research page. Jarvis shows how it read the question in English, searches and checks in English because most papers are in English, and shows the questions back, the answer and each quote in both languages. A translation whose numbers differ from the original is not shown. In a small try with `qwen3.5:4b`, 11 of 12 questions in 12 languages came out right in English. The translated sentences were weak in Hindi, Swahili and Filipino, so the English always stays next to them. Notes stay in the contributor's own words. Buttons, speech and the voice are English only.
 - **"Continue my research."** Opens the last saved question with the contributor's notes, and offers to search again.
 
 1. **A question.** Typed or spoken.
@@ -158,7 +167,7 @@ More things to say during a session:
 4. **Evidence.** Up to five sentences, each word for word with its source and link, sorted by whether they fit what the contributor expected. The link asks the browser to highlight the sentence.
 5. **A short answer** that names the quotes it rests on, where sources agree and differ, why it could be wrong, and what is missing.
 6. **Notes.** The contributor talks or types freely. Jarvis cuts this into short notes using only their words, and asks one question to take the thought further. Every note can be edited.
-7. **Saving.** Jarvis asks every time. A saved file goes in `Documents\Stationhouse\Research`, with the contributor's words, the quotes and Jarvis's suggestions under separate headings. Nothing is written without a yes.
+7. **Saving.** Jarvis asks every time. A saved file goes in `Documents\Stationhouse\Research`, with the contributor's words, the quotes and Jarvis's suggestions under separate headings. The references are at the end, and in a `.bib` file next to it that Zotero and Overleaf can read. Nothing is written without a yes.
 
 **Everyday words.** Papers have their own names for things, such as "sycophancy" for telling people what they want to hear. Jarvis searches with the researcher's word too. When a result shares few words with the question, the model looks at its title and one sentence and decides whether it is worth reading. In a small test with `qwen3.5:4b` on a cloud computer, five questions that were not used while building this went from 1 of 18 relevant papers kept to 15 of 18, and no unrelated paper was let in. The papers were chosen by hand and mixed with unrelated ones, so this does not measure live searches. Choosing took 12 to 15 seconds on that computer, which has no graphics card.
 
@@ -173,11 +182,12 @@ Some of this is enforced by the program and does not depend on the model:
 | Where it looks | What it gives |
 | --- | --- |
 | Stationhouse | Project pages, latest updates and findings. Reading lists and how-to parts are left out |
-| [OpenAlex](https://openalex.org) | Research papers and preprints, by abstract |
+| [OpenAlex](https://openalex.org) | Research papers and preprints, by abstract. It works without a key, up to a daily limit. A [free key](https://help.openalex.org/api/authentication/) raises that limit ten times, and can be set as `OPENALEX_KEY` |
+| [arXiv](https://arxiv.org) | Preprints, by abstract, used when OpenAlex finds nothing or its daily limit is used up |
 | [Wikipedia](https://www.wikipedia.org) | Background |
 | [Marginalia](https://marginalia-search.com) | Independent websites. Its shared key is often busy. A personal one can be set as `MARGINALIA_KEY` |
 | [Hacker News search](https://hn.algolia.com/api) | Web pages people shared there, used when Marginalia is busy |
-| A link the contributor adds | One web page. PDFs are not read |
+| A link the contributor adds | One web page or PDF. A PDF that is a scan has no words to read |
 
 **Where the thinking happens.** On this computer, unless the contributor turns on the online model on the research page. That is meant for laptops without the free memory that `qwen3.5:4b` needs, which was about 5 GB on the laptop described above. It uses the open model [gpt-oss-120b](https://huggingface.co/openai/gpt-oss-120b) (Apache-2.0) through [Groq](https://console.groq.com/docs/rate-limits), with the contributor's own free key.
 
@@ -293,6 +303,18 @@ stationhouse-jarvis-bench qwen3.5:4b qwen3.5:9b
 The test sends each question three times and never runs a tool. It reports how many questions each model passes, a 95% Wilson interval, and the median time per reply. `qwen3.5:9b` is a 6.6 GB download and is only worth trying with about 16 GB of memory.
 
 `granite4.2:8b` (5.3 GB) is a third candidate. In [another project's test](https://github.com/oweber3/Jarvis/blob/main/docs/TOOL_MODEL_BENCHMARK.md) of 28 computer-control requests on a 12 GB graphics card, it was correct in 70 of 84 runs, against 64 for a `qwen3.5:9b` setup and 63 for `qwen3.5:4b`. Those requests differ from the ones here, so the result may not carry over.
+
+**Small models for research.** Five open models did two parts of a research session on a cloud computer with 4 processor cores and no graphics card. The labels were written by hand, and the sets are small.
+
+| Model | Answers found, set used while building | Answers found, set kept apart | Wrong sentences let in | Relevant papers kept, of 37 | Unrelated papers let in |
+| --- | --- | --- | --- | --- | --- |
+| `qwen3.5:4b` | 17 of 19 | 10 of 10 | 4 of 46 | 31 | 1 |
+| `gemma4:e2b` | 10 of 19 | 6 of 10 | 2 of 46 | 25 | 3 |
+| `qwen3.5:2b` | 6 of 19 | 7 of 10 | 3 of 46 | 15 | 2 |
+| `granite4.1:3b` | 5 of 19 | 5 of 10 | 1 of 46 | 21 | 7 |
+| `ministral-3:3b` | 3 of 19 | 1 of 10 | 0 of 46 | 18 | 1 |
+
+`qwen3.5:4b` stays the default. The instructions were written with it, which may favor it. `ministral-3:3b` needed a hand-written chat template to run, which may have held it back. `gemma4:e2b` took 2 seconds a sentence against 5, but missed about half of the answers.
 
 The evidence test asks one model to judge 75 sentences. It takes about five minutes:
 

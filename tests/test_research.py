@@ -1,6 +1,10 @@
 """A research session, with stand-ins for the model, Stationhouse and the web."""
 import copy
+import csv
+import datetime
+import io
 import json
+import re
 import threading
 import time
 
@@ -279,7 +283,7 @@ def test_a_page_keeps_its_words_and_loses_its_menus(monkeypatch):
 
 
 def test_one_site_failing_does_not_lose_the_others(monkeypatch):
-    monkeypatch.setattr(web_sources, "papers", lambda w: [dict(PAPER)])
+    monkeypatch.setattr(web_sources, "papers", lambda w, since="": [dict(PAPER)])
     monkeypatch.setattr(web_sources, "wikipedia", lambda w: 1 / 0)
     monkeypatch.setattr(web_sources, "websites", lambda w: (_ for _ in ()).throw(web_sources.WebError("busy")))
     found, trouble = web_sources.look("x")
@@ -527,20 +531,20 @@ def test_a_thought_that_starts_like_a_question_is_kept(studying, kind, noted):
 
 def test_a_whole_paper_is_read_only_when_asked_and_used_for_the_next_question(studying, monkeypatch):
     c, desk, s = studying
-    monkeypatch.setattr(web_sources, "whole_paper", lambda url: "Intro words that say nothing much here.\n" * 400 + "We tested 12 models with 300 prompts each in every run.")
+    monkeypatch.setattr(web_sources, "whole_paper", lambda url, file: "Intro words that say nothing much here.\n" * 400 + "We tested 12 models with 300 prompts each in every run.")
     c.hear("Read the whole paper")
     assert "read all of it" in said(desk)[-1]
     c.hear("How many models did they test?")
     assert "12 models with 300 prompts" in c.jarvis.sent[-1][-1]["content"] and len(c.jarvis.sent[-1][-1]["content"]) < 9000
 
 
-def test_only_arxiv_papers_are_read_whole(monkeypatch):
+def test_a_whole_paper_comes_from_arxiv_when_it_is_there(monkeypatch):
     seen = []
     monkeypatch.setattr(web_sources, "page", lambda url, most=0: seen.append(url) or {"text": "words"})
     for url in ("https://arxiv.org/abs/2310.13548", "https://arxiv.org/pdf/2310.13548v2", "https://doi.org/10.48550/arXiv.2310.13548"):
         assert web_sources.whole_paper(url) == "words"
     assert set(seen) == {"https://arxiv.org/html/2310.13548"}
-    with pytest.raises(web_sources.WebError, match="arXiv"):
+    with pytest.raises(web_sources.WebError, match="no free copy"):
         web_sources.whole_paper("https://example.org/2310.13548")
 
 
@@ -561,3 +565,132 @@ def test_picking_up_with_nothing_saved_asks_for_a_question(talk):
     c, desk, _, s = talk
     c.hear("Continue my last research")
     assert "don't have any saved research" in said(desk)[-1] and c.waiting == "question"
+
+
+class Reader(Brain):
+    """Finds each part of a table by its words."""
+    FINDS = {"tested": "We steer|We tried", "found": "40 of 100|did not change", "limit": "12 prompts only", "own": "Random"}
+
+    def choose(self, messages, form, limit=80):
+        if not {"tested", "own"} & set(form["properties"]):
+            return super().choose(messages, form, limit)
+        self.sent.append(messages)
+        lines = messages[-1]["content"].split("</source>")[0].splitlines()
+        return {k: next((int(x.split(".")[0]) for x in lines if re.search(self.FINDS[k], x)), 0) for k in form["properties"]}
+
+
+def test_the_table_holds_the_sources_own_sentences_and_opens_in_a_spreadsheet(session):
+    session.jarvis = Reader(**copy.deepcopy(GOOD))
+    session.start(QUESTION)
+    session.look(True, wait=True)
+    session.sources[0] = {**session.sources[0], "title": "=HYPERLINK(1)", "authors": ["A. One", "B. Two"]}
+    out = session.lay_out("random neurons", wait=True)
+    assert out["step"] == "ready" and out["table"]["own"] == "random neurons"
+    texts = {s["title"]: s["text"] for s in session.sources}
+    for r in out["table"]["rows"]:
+        for k in ("tested", "found", "limit", "own"):
+            assert r[k] in texts[session.sources[r["source"]]["title"]]
+    assert "<column>random neurons</column>" in session.jarvis.sent[-1][-1]["content"]
+    session.save()
+    raw = next(session.folder.glob("*.csv")).read_bytes()
+    sheet = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+    assert sheet[0][-2:] == ["random neurons (word for word)", "Read from"] and len(sheet) == len(out["table"]["rows"]) + 1
+    first = next(r for r in sheet if "HYPERLINK" in r[0])
+    assert first[0].startswith("'=") and first[1] == "A. One; B. Two"
+    session.look(True, wait=True)
+    assert session.table is None
+
+
+def test_no_table_without_sources(session):
+    session.start(QUESTION)
+    with pytest.raises(ValueError):
+        session.lay_out()
+
+
+@pytest.mark.parametrize("words,own", [("Make a table", None), ("Put them in a table", None), ("Can you make a table of the papers with which models they used?", "which models they used"), ("Make me a spreadsheet of these", None),
+                                       ("make a table, showing how many people took part", "how many people took part"), ("put all of it in a table with a column for the dataset", "the dataset")])
+def test_asking_for_a_table(words, own):
+    assert companion._TABLE.match(words)["own"] == own
+
+
+def test_a_table_by_voice(studying):
+    c, desk, s = studying
+    s.jarvis = Reader(**copy.deepcopy(GOOD))
+    c.hear("Put them in a table with random neurons")
+    assert s.table["own"] == "random neurons" and "Which row surprises you?" in said(desk)[-1]
+
+
+def test_someone_who_knows_the_field_goes_straight_to_the_search(session):
+    session.jarvis.choose = lambda *a, **k: pytest.fail("asked the model")
+    out = session.start(QUESTION, quick=True)
+    assert out["step"] == "asking" and out["asks"] == [] and "neuron" in out["searches"][0]
+
+
+def test_skipping_the_questions_by_voice_and_for_good(talk):
+    c, desk, _, s = talk
+    c.hear("Research does steering one neuron change what a model says")
+    c.hear("Skip the questions please")
+    assert "May I search the public web too" in said(desk)[-1] and c.waiting == "web"
+    c.hear("Always skip the questions")
+    assert s.quick and c.settings["quick"]
+    c.hear("Research does steering one neuron change what a model says")
+    assert "May I search" in said(desk)[-1] and not s.asks
+    c.hear("Ask me questions first")
+    assert not s.quick
+
+
+def test_only_papers_from_a_year_on(talk, monkeypatch):
+    c, desk, _, s = talk
+    asked = []
+    monkeypatch.setattr(web_sources, "look", lambda words, since="": asked.append(since) or ([dict(PAPER)], []))
+    c.hear("Research does steering one neuron change what a model says")
+    c.hear("Skip the questions")
+    c.hear("Yes, but only since 2023")
+    assert set(asked) == {"2023-01-01"} and s.quotes and "papers since 2023" in " ".join(said(desk))
+    assert "Only papers published since 2023-01-01" in s.text() and all(x["where"] == "Paper" for x in s.sources)
+    c.waiting = ""
+    asked.clear()
+    c.hear("Any year")
+    assert set(asked) == {""}
+    c.waiting = ""
+    asked.clear()
+    c.hear("Only papers from the last two years")
+    assert set(asked) == {f"{datetime.date.today().year - 2}-01-01"}
+
+
+@pytest.mark.parametrize("words,day", [("2023", "2023-01-01"), ("2023-05-06", "2023-05-06"), ("", ""), ("soon", ""), ("2023-13-01", ""), ("1850", "")])
+def test_a_year_becomes_a_day(words, day):
+    assert research.a_day(words) == day
+
+
+def test_what_is_new_leaves_out_what_they_had(talk, monkeypatch):
+    c, desk, _, s = talk
+    s.start(QUESTION)
+    s.look(True, wait=True)
+    s.save()
+    s.close()
+    asked, new = [], {**PAPER, "title": "A newer test of steering neurons", "url": "https://arxiv.org/abs/2"}
+    monkeypatch.setattr(web_sources, "look", lambda words, since="": asked.append(since) or ([dict(PAPER), dict(new)], []))
+    c.hear("What's new since last time?")
+    assert QUESTION in " ".join(said(desk)) and not asked and "May I search for papers published since" in said(desk)[-1]
+    c.hear("Yes")
+    assert set(asked) == {str(datetime.date.today() - datetime.timedelta(30))} and [x["url"] for x in s.sources] == [new["url"]]
+
+
+def test_the_day_is_part_of_both_searches(monkeypatch):
+    seen = []
+    monkeypatch.setattr(web_sources, "_json", lambda url, **p: seen.append(p) or {"results": []})
+    monkeypatch.setattr(web_sources, "fetch", lambda url, *a, **k: seen.append(url) or (url, "<feed xmlns='http://www.w3.org/2005/Atom'/>"))
+    monkeypatch.setattr(web_sources.time, "sleep", lambda s: None)
+    assert web_sources.any_papers("steering neurons", "2024-02-01") == []
+    assert seen[0]["filter"] == "from_publication_date:2024-02-01" and "submittedDate%3A%5B202402010000+TO+" in seen[1]
+
+
+@pytest.mark.parametrize("words", ["What's new since last time?", "Is there anything new on my question?", "Any new papers since I last looked?", "Check for new papers about my research"])
+def test_asking_for_news(words):
+    assert companion._NEWS.match(words)
+
+
+@pytest.mark.parametrize("words", ["What's new?", "What is a new model?", "show me the newest task"])
+def test_other_words_are_not_asking_for_news(words):
+    assert not companion._NEWS.match(words)
