@@ -128,6 +128,8 @@ _FOLLOW = re.compile(r"^\W*(?:jarvis\W+)?(?:(?:can|could) you |please )*(?:who|w
                      r"(?:(?P<later>\bcit(?:es|ed|ing) (?:it|this|that)\b|\bcame after\b|\b(?:newer|later|more recent) (?:papers?|work|stud(?:y|ies)|research)\b|\bfollow(?:ed)?[ -]up on (?:it|this|that)\b|\b(?:repeated|replicated|confirmed) (?:it|this|that)\b"
                      r"|\b(?:it|this|that) (?:been )?(?:repeated|replicated|confirmed)\b)"
                      r"|(?P<before>\b(?:it|this|that|paper) (?:is |was )?(?:builds?|built|based) on\b|\b(?:is|was) (?:it|this|that) (?:built|based) on\b|\bcame before\b|\bearlier (?:papers?|work|stud(?:y|ies)|research)\b|\bdoes (?:it|(?:this|that|the)(?: paper)?) cite\b|\bits references\b))", re.I)
+_TRIED = re.compile(_POLITE + r"(?:(?:(?:has|did|have)|(?:check|see|find out) (?:if|whether)) (?:any(?:one|body)|some(?:one|body)|people|researchers|it|this|that|my idea) (?:else )?(?:has |have |was )?(?:already |ever )?(?:been )?(?:already |ever )?(?:do|did|done|try|tried|test|tested|study|studied)\b"
+                    r"(?P<idea>.*?)|(?:is|would) (?:my idea|this(?: idea)?|that|it) (?:be )?(?:new|original|already (?:done|taken)))\W*$", re.I)
 _COMPARE = re.compile(_POLITE + r"(?:(?:help me )?compare\b.*\b(?:two|both|them|these|those|papers?|sources?|quotes?|studies)\b.*|(?:put|show|see)\b.*\bside by side|"
                       r"(?:how (?:do|are) (?:they|these|those|the two)(?: \w+){0,2} differ\w*|what(?:'s| is) the difference between (?:them|these|those|the two)\b.*))\W*$", re.I)
 _SETUP = re.compile(r"\b(set ?up|get|download|install|finish) (your|jarvis'?s?) (own )?(ai|a\.i\.|model|brain)\b", re.I)
@@ -1391,6 +1393,9 @@ class Companion:
             self.say("Removed your last note." if s.notes else "Your notes are empty now.", None)
             self.rest()
             return True
+        if m := _TRIED.match(text):
+            self.tried(m["idea"] or "")
+            return True
         if _COMPARE.match(text):
             self.compare(text)
             return True
@@ -1454,6 +1459,40 @@ class Companion:
                 self.say(f"{e} Say, open it, to read it yourself.", None)
                 return self.rest()
         self.say("I've read all of it. Ask me about it, for example how many models they tested, what they compared with, or what they say its limits are.", None)
+        self.rest()
+
+    def tried(self, named: str = "") -> None:
+        """Look for someone who already did what they have in mind. Whether theirs is still worth doing is for them to say."""
+        s = self.session
+        named = re.sub(r"\b(this|that|it|my idea|before|already|yet|so far|exactly|same|the|thing)\b", " ", named, flags=re.I)
+        idea = " ".join(named.split()).strip(" ,.?") if len(research.main_words(named).split()) > 1 else s.notes[-1]["text"] if s.notes else ""
+        if len(idea) < 8:
+            self.say("Tell me your idea first, in a sentence. Then ask me again.", None)
+            return self.rest()
+        s.look_for_same(idea)
+        turn, shown, until = s.turn, "", time.monotonic() + 300
+        self.say(f"I'm looking for earlier work like this: {idea.rstrip('.')}.", None)
+        while s.step == "looking" and s.turn == turn and not self.stop.is_set() and time.monotonic() < until:
+            if s.doing != shown:
+                shown = s.doing
+                self.show("thinking", shown)
+            time.sleep(0.1)
+        got = s.tried
+        if self.stop.is_set() or s.step != "ready" or s.turn != turn or not got:
+            return self.rest()
+        where = "papers and Stationhouse findings" if got["web"] else "parts of Stationhouse, and not on the web, because you said Stationhouse only"
+        if not got["rows"]:
+            if got["why"]:
+                self.say(f"I couldn't look properly. {got['why'].split(': ', 1)[-1]}", None)
+            else:
+                self.say(f"I looked at {got['looked']} {where}, and none looked like your idea. That doesn't prove it's new. Which other words might someone have used for it?", None)
+            return self.rest()
+        best, more = got["rows"][0], len(got["rows"]) - 1
+        self.say_all((words, None) for words in filter(None, [
+            f"{'This looks like the same idea' if best['how'] == 'same' else 'This comes close'}: {best['title'].rstrip('.')}{', from ' + best['date'] if best['date'] else ''}.",
+            f"It says: \u201c{best['quote']}\u201d" if best["quote"] else "",
+            f"There {'is one more' if more == 1 else f'are {more} more'} on the research page." if more else "",
+            "What would yours show that this one doesn't? Doing it again to check it is a real contribution too."]))
         self.rest()
 
     def compare(self, text: str) -> None:

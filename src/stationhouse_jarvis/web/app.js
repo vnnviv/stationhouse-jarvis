@@ -167,6 +167,9 @@ function researchPage(first) {
       const one = pickOne(first, "First source"), two = pickOne(second, "Second source");
       out.push(section(s.compared?.rows.length ? "Compare two others" : "Compare two sources", el("div", { className: "row" }, one, two, button("Put them side by side", () => one.value !== two.value ? run({ do: "compare", one: +one.value, two: +two.value }) : two.focus()))));
     }
+    const t = s.tried;
+    if (t) out.push(section("Has someone tried your idea?", el("p", {}, `Your idea: \u201c${t.idea}\u201d`), t.rows.length ? el("ul", {}, t.rows.map((x) => el("li", {}, el("strong", {}, x.how === "same" ? "Looks the same: " : "Close: "), link(x.title, x.link) || x.title, x.date ? ` (${x.date})` : "", x.quote ? el("blockquote", {}, x.quote) : null)))
+      : el("p", {}, `None of the ${t.looked} I looked at seemed like it. That doesn't prove it's new.`), t.why ? el("p", { className: "quiet" }, t.why) : null, el("p", { className: "quiet" }, `Searched ${t.web ? "Stationhouse and papers" : "Stationhouse only"} for: ${t.searches.join(", ")}. Jarvis judges how close they are, and can get it wrong.`)));
     const f = s.followed;
     if (f) out.push(el("div", { className: "finding", role: "status" }, el("p", {}, f.why ? `I couldn't follow \u201c${f.title}\u201d. ${f.why}` : !f.looked ? `OpenAlex lists no ${f.later ? "papers that cite" : "references for"} \u201c${f.title}\u201d that I can read.`
       : `I looked at ${f.looked} ${f.later ? "later papers that cite" : "papers cited by"} \u201c${f.title}\u201d. ${f.added ? `${f.added === 1 ? "One quote was" : f.added + " quotes were"} added, starting at number ${f.first + 1}. The short answer was written before that.` : `None of their abstracts has a sentence that answers your question. The most cited one is ${f.top}.`}`)));
@@ -191,7 +194,7 @@ function researchPage(first) {
     }), "main");
     const rows = s.notes.map((n, i) => { const t = area(`Note ${i + 1}`, n.text, Math.max(1, Math.ceil(n.text.length / 38)));
       t.addEventListener("change", () => run({ do: "write", notes: s.notes.map((m, j) => j === i ? t.value : m.text) }));
-      return el("li", {}, t, el("div", { className: "row" }, button("Remove", () => run({ do: "write", notes: s.notes.filter((_, j) => j !== i).map((m) => m.text) }), "plain"), n.said && n.said !== n.text && el("details", {}, el("summary", {}, "What you said"), el("p", {}, n.said)))); });
+      return el("li", {}, t, el("div", { className: "row" }, s.step === "ready" && button("Has someone tried this?", () => run({ do: "tried", idea: n.text }), "plain"), button("Remove", () => run({ do: "write", notes: s.notes.filter((_, j) => j !== i).map((m) => m.text) }), "plain"), n.said && n.said !== n.text && el("details", {}, el("summary", {}, "What you said"), el("p", {}, n.said)))); });
     return el("section", { className: "mine", "aria-label": "My notes" }, el("h2", {}, "My notes"), el("p", { className: "quiet" }, "Only your own words go here. I just shorten them, and you can change anything."),
       rows.length > 0 && el("ul", { className: "notes" }, rows), push && el("p", { className: "push" }, push), box, el("div", { className: "row" }, keep, mic(add(box))),
       el("div", { className: "saving" }, el("h3", {}, "Save this session?"), s.saved ? el("p", {}, "Saved to ", el("code", {}, s.saved)) : el("p", { className: "quiet" }, "Nothing is saved yet. A file would hold your notes first, then the quotes with their links, then what Jarvis suggested, each under its own heading."),

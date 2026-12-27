@@ -245,6 +245,8 @@ def in_session(session: research.Session, what: dict) -> dict:
         return session.follow(int(what["number"]), what["later"] is True)
     if do == "compare":
         return session.compare(int(what["one"]), int(what["two"]))
+    if do == "tried":
+        return session.look_for_same(str(what["idea"]))
     if do == "think":
         return session.think(str(what["said"]))
     if do == "push":
