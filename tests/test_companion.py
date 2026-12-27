@@ -209,6 +209,20 @@ def words(text, y=.1):
     return [" ".join(w[0] for w in out), .1, y, x, .02, out]
 
 
+def test_no_room_for_the_model_does_not_stop_suggestions(monkeypatch):
+    c, _, model = jarvis("x")
+    monkeypatch.setattr(companion.platform, "full_task", lambda *a: {"description": "Time: about two hours"})
+
+    def full(messages):
+        raise companion.platform.LowMemory("Close something big.")
+        yield
+
+    model.reply = full
+    c._open = lambda: [("p", {"task": 1, "title": "Label replies"}, "P")]
+    c._describe()
+    assert c._why("p", {"task": 1, "title": "Label replies"}, False) == "" and "two hours" in c._why("p", {"task": 1, "title": "Label replies"}, True)
+
+
 def test_a_question_is_answered_aloud_with_a_box_on_the_screen():
     c, desk, model = jarvis("[2] This starts your", " own copy. Try it now.")
     c.hear("where do I start?")

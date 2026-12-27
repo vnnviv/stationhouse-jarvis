@@ -363,7 +363,7 @@ $("mic").addEventListener("click", async () => {
 window.addEventListener("beforeunload", (e) => { if (Object.values(drafts).some((d) => d.unsaved)) e.preventDefault(); });
 
 (async () => {
-  await api("/api/status").then((s) => { live = s.listening; online = s.online; hasMic = s.voice && !!navigator.mediaDevices; $("mic").hidden = live || !hasMic; $("model").textContent = s.model === "ready" ? `Answers come from ${s.name}, on this computer. It can be wrong.` : s.model === "missing" ? `Jarvis needs its model. Run: ollama pull ${s.name}` : "Ollama isn't running, so Jarvis can't answer yet. The rest of the screen works."; }).catch(() => {});
+  await api("/api/status").then((s) => { live = s.listening; online = s.online; hasMic = s.voice && !!navigator.mediaDevices; $("mic").hidden = live || !hasMic; $("model").textContent = s.model === "ready" ? `Answers come from ${s.name}, on this computer. It can be wrong.` : s.model === "short" ? "This computer is short of memory for Jarvis's model, so I can't answer here yet. Close something big, or use the online model for research." : s.model === "missing" ? `Jarvis needs its model. Run: ollama pull ${s.name}` : "Ollama isn't running, so Jarvis can't answer yet. The rest of the screen works."; }).catch(() => {});
   if (!location.hash || location.hash.startsWith("#/research")) show(false); // needs nothing from Stationhouse, so don't wait for it
   try {
     const { items } = await api("/api/projects"); $("project").replaceChildren(...items.map((p) => el("option", { value: p.id }, p.title)));

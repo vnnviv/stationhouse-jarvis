@@ -894,8 +894,11 @@ class Companion:
             return ""
         kept = f"{t['title']}\n{task[:1200]}"
         if (why := self.whys.get(kept)) is None:
-            why = next(sentences(self._until_stopped(self.jarvis.reply([
-                {"role": "system", "content": WHY}, {"role": "user", "content": f"<task>\n{kept}\n</task>"}]))), "")
+            try:
+                why = next(sentences(self._until_stopped(self.jarvis.reply([
+                    {"role": "system", "content": WHY}, {"role": "user", "content": f"<task>\n{kept}\n</task>"}]))), "")
+            except (OSError, platform.ModelProblem):  # the task can be named without it
+                return self._time(task) if timed else ""
             why = "" if _CLAIM.search(why) else aim(why, [])[0]
             if not self.stop.is_set():
                 self.whys[kept] = why
@@ -1012,7 +1015,10 @@ class Companion:
         prompt = [{"role": "system", "content": "You coach someone new to AI research. They must do their own thinking. Reply with ONE short "
                    "question, under 20 words, about the biggest gap in what they said. Never suggest an answer, and never praise."},
                   {"role": "user", "content": f"The step is: {i.stage}. {i.question}\nThey said: {' '.join(i.answers[i.stage])[:1200]}"}]
-        ask = next(sentences(self._until_stopped(self.jarvis.reply(prompt))), "")
+        try:
+            ask = next(sentences(self._until_stopped(self.jarvis.reply(prompt))), "")
+        except (OSError, platform.ModelProblem):  # their words matter more than one extra question
+            ask = ""
         if self.stop.is_set():
             return self.rest()
         ask = aim(ask, [])[0]

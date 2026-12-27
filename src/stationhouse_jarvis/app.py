@@ -55,7 +55,7 @@ class Jarvis:
         try:
             with urllib.request.urlopen(self.ollama + "/api/tags", timeout=2) as r:
                 names = [m.get("name") for m in json.load(r).get("models", [])]
-            model = "ready" if self.model in names else "missing"
+            model = "missing" if self.model not in names else "ready" if self._short() is None else "short"
         except (OSError, ValueError):
             model = "off"
         return {"model": model, "name": self.model, "voice": bool(importlib.util.find_spec("faster_whisper")), "listening": self.listening, "online": self.online.state()}
@@ -115,17 +115,23 @@ class Jarvis:
                                                  hotwords="Jarvis Stationhouse ConspiracyBench Marin neuron baseline control Tasks Overview")
             return " ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.6 and p.avg_logprob > -1)
 
-    def _room(self) -> None:
-        """Say so before the model is loaded into a computer that has no room for it, because that slows everything down."""
+    def _short(self) -> float | None:
+        """How little memory is free, when that is too little to load the model and it isn't loaded already."""
         left = memory_left()
         if left is None or left >= ROOM:
-            return
+            return None
         try:
             with urllib.request.urlopen(self.ollama + "/api/ps", timeout=5) as r:
-                if json.load(r).get("models"):  # it is loaded already
-                    return
+                if json.load(r).get("models"):
+                    return None
         except (OSError, ValueError):
             pass
+        return left
+
+    def _room(self) -> None:
+        """Say so before the model is loaded into a computer that has no room for it, because that slows everything down."""
+        if (left := self._short()) is None:
+            return
         raise platform.LowMemory(f"Your computer has {left:.1f} GB of memory free and I need about {ROOM}. Close something big, such as a game or a lot of browser tabs, then ask me again." + ("" if self.online.on else " For research you can also turn on the online model."))
 
     def _chat(self, messages: list, limit: int, form: dict | None = None):
