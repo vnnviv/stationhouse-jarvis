@@ -42,7 +42,7 @@ A small light appears at the top of the screen, and Jarvis says hello. Then just
 
 **Jarvis brings its own AI.** If the computer has none, a card asks before anything is downloaded, about 3.4 GB in total, once. The model is Qwen 3.5 (4B, Apache 2.0). It runs in [Ollama](https://github.com/ollama/ollama) (MIT), and Jarvis fetches only the parts of it that it needs and checks each file against a known fingerprint. To do it later, say "set up your AI" or press the button on the research page. An Ollama that is already installed is used instead.
 
-- **Without a microphone, or on a Mac or Linux:** add `--guide-only` to the last line. Only the research page opens, in the browser. On a Mac or Linux, install [Ollama](https://ollama.com/download) first.
+- **Without a microphone, or on a Mac or Linux:** add `--guide-only` to the last line. Only the research page opens, in the browser. On a Mac (macOS 14 or newer) its button sets up the AI, as on Windows. On Linux, install [Ollama](https://ollama.com/download) first.
 - **With a built-in graphics chip:** add `--graphics`. On one laptop, answers then started 2 to 3 times sooner.
 - **With too little memory:** an open model can run online with a free key. It is off until someone turns it on. See [A research session](#a-research-session).
 
@@ -67,7 +67,7 @@ It started as an add-on for [OpenUltron](https://github.com/codeWithNitish01/Ope
 - **Jarvis on the screen** (Windows): it listens without a button, answers aloud, and puts a box around the thing it is talking about.
 - **Offers**: when Jarvis starts, when a Stationhouse page stays open, and after a research session, it may suggest one next step.
 - **Screen control** (Windows, off until allowed): it presses buttons, types the person's words, opens apps and websites, and works through a goal in several steps.
-- **Its own AI** (Windows): Jarvis fetches and runs its engine and model itself, after a yes. The model is a general one, not one trained on Stationhouse.
+- **Its own AI** (Windows and Mac): Jarvis fetches and runs its engine and model itself, after a yes. The model is a general one, not one trained on Stationhouse.
 - An **evidence test** of 75 labelled sentences: does a model tell an answer from a sentence that only sounds like one?
 
 **Not implemented**

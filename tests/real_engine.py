@@ -1,4 +1,4 @@
-"""Not a pytest file: gets Jarvis's own engine and a 270 MB model over the network and asks it something. The checks on GitHub run it on Windows."""
+"""Not a pytest file: gets Jarvis's own engine and a 270 MB model over the network and asks it something. The checks on GitHub run it on Windows and on a Mac."""
 import time
 
 from stationhouse_jarvis import app, brain
@@ -14,3 +14,6 @@ assert j.status()["model"] == "ready"
 words = "".join(j._chat([{"role": "user", "content": "Say hello."}], 20))
 assert words.strip()
 print(f"it answered: {words!r}")
+left = app.memory_left()
+assert left and 0.1 < left < 1000
+print(f"{left:.1f} GB of memory is free")

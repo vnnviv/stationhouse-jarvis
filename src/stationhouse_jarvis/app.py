@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -392,7 +393,17 @@ def serve(jarvis: Jarvis, port: int = 0) -> ThreadingHTTPServer:
 
 
 def memory_left() -> float | None:
-    """Free memory in GB, or None where Windows can't be asked."""
+    """Free memory in GB, or None where the computer can't be asked."""
+    try:
+        if sys.platform == "linux":
+            with open("/proc/meminfo", encoding="ascii") as f:
+                return int(re.search(r"MemAvailable:\s+(\d+)", f.read())[1]) / 2**20
+        if sys.platform == "darwin":
+            out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
+            size = int(re.search(r"page size of (\d+)", out)[1])
+            return size * sum(int(n) for n in re.findall(r"^Pages (?:free|inactive|speculative|purgeable):\s+(\d+)", out, re.M)) / 2**30
+    except (OSError, TypeError, ValueError, subprocess.SubprocessError):
+        return None
     if sys.platform != "win32":
         return None
     import ctypes

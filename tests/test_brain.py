@@ -2,7 +2,10 @@
 import hashlib
 import io
 import json
+import os
 import re
+import sys
+import tarfile
 import threading
 import urllib.request
 import zipfile
@@ -105,6 +108,42 @@ def test_a_server_that_sends_everything_is_refused(archive, web):
     with pytest.raises((OSError, zipfile.BadZipFile)):
         brain.fetch()
     assert not brain.folder().exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows needs permission to make links, and doesn't use this")
+def test_the_mac_archive_is_read_only_as_far_as_it_is_needed(web, monkeypatch, tmp_path):
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w:gz") as t:
+        for name, data in {"ollama": b"engine", "libx.1.dylib": b"part", "evil": b"no", "mlx/huge": os.urandom(3_000_000)}.items():
+            one = tarfile.TarInfo(name)
+            one.size = len(data)
+            t.addfile(one, io.BytesIO(data))
+    read = []
+
+    class Slow(io.BytesIO):
+        def read(self, n=-1):
+            read.append(n)
+            return super().read(n)
+    monkeypatch.setattr(brain, "SOURCE", "https://x/engine.tgz")
+    monkeypatch.setattr(brain, "FILES", {"ollama": hashlib.sha256(b"engine").hexdigest(), "libx.1.dylib": hashlib.sha256(b"part").hexdigest()})
+    monkeypatch.setattr(brain, "LINKS", {"libx.dylib": "libx.1.dylib"})
+    monkeypatch.setattr(brain.urllib.request, "urlopen", lambda url, timeout: Slow(packed.getvalue()))
+    brain.fetch()
+    assert sorted(p.name for p in brain.folder().iterdir()) == ["libx.1.dylib", "libx.dylib", "ollama"] and (brain.folder() / "libx.dylib").read_bytes() == b"part"
+    assert os.access(brain.folder() / "ollama", os.X_OK) and sum(read) < 200_000
+    brain.shutil.rmtree(brain.folder())
+    monkeypatch.setitem(brain.FILES, "ollama", "0" * 64)
+    with pytest.raises(OSError, match="fingerprint"):
+        brain.fetch()
+    assert not brain.folder().exists()
+
+
+@pytest.mark.parametrize("kind,program", [("files", "ollama.exe"), ("windows-arm64", "ollama.exe"), ("mac", "ollama")])
+def test_every_list_is_complete_and_stays_in_its_folder(kind, program):
+    names = brain._ENGINE[kind]
+    assert program in names and any("llama-server" in n for n in names) and any("LICENSE" in n for n in names)
+    assert all(re.fullmatch(r"[0-9a-f]{64}", h) for h in names.values()) and not any(n.startswith("/") or ".." in n or "\\" in n for n in names)
+    assert all("/" not in a + b and (b in brain._ENGINE["mac"] or b in brain._ENGINE["mac-links"]) for a, b in brain._ENGINE["mac-links"].items())
 
 
 def test_the_real_list_has_the_engine_and_nothing_for_other_graphics_cards():
