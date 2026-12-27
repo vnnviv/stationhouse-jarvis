@@ -1,4 +1,5 @@
 # A slim bar for typing to Jarvis, for quiet places. It opens on a key press, and closes on Enter, Esc or a click elsewhere.
+# Also the card that asks before Jarvis does something that is hard to undo. Only the person's own press on it counts as a yes.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $xaml = @"
@@ -32,12 +33,60 @@ function Read-Typed {
     @{ text = "$script:typed" }
 }
 
+$card = @"
+<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        Title='Jarvis is asking' WindowStyle='None' AllowsTransparency='True' Background='Transparent' Topmost='True' ShowInTaskbar='False'
+        ResizeMode='NoResize' Width='480' SizeToContent='Height' WindowStartupLocation='Manual' Opacity='0'>
+  <Window.Resources>
+    <Style TargetType='Button'>
+      <Setter Property='FontFamily' Value='Segoe UI Variable Text, Segoe UI'/><Setter Property='FontSize' Value='15'/><Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+        <Border x:Name='b' CornerRadius='18' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1.5' Padding='20,8'>
+          <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='White'/></Trigger>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='.85'/></Trigger>
+        </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+  <Border Margin='8' CornerRadius='24' Background='#F715191A' BorderBrush='#B58CFF' BorderThickness='1.5' Padding='24,20'>
+    <StackPanel>
+      <TextBlock x:Name='title' TextWrapping='Wrap' FontFamily='Segoe UI Variable Display, Segoe UI' FontSize='19' FontWeight='SemiBold' Foreground='White'/>
+      <TextBlock x:Name='detail' TextWrapping='Wrap' Margin='0,10,0,18' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='15' LineHeight='22' Foreground='#D5DDDA'/>
+      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='12'/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Button x:Name='no' Content='Cancel' Background='#22FFFFFF' BorderBrush='#33FFFFFF' Foreground='White'/>
+        <Button x:Name='yes' Grid.Column='2' Background='#B58CFF' BorderBrush='#B58CFF' Foreground='#17111F' FontWeight='SemiBold'/>
+      </Grid>
+    </StackPanel>
+  </Border>
+</Window>
+"@
+function Read-Answer($m) {
+    $w = [Windows.Markup.XamlReader]::Parse($card)
+    $w.FindName('title').Text = "$($m.title)"; $w.FindName('detail').Text = "$($m.detail)"
+    $yes = $w.FindName('yes'); $no = $w.FindName('no'); $yes.Content = "$($m.yes)"
+    $script:agreed = $false; $script:closing = $false
+    $shut = { if (-not $script:closing) { $script:closing = $true; $w.Close() } }
+    $yes.Add_Click({ $script:agreed = $true; & $shut }); $no.Add_Click({ & $shut })
+    $w.Add_PreviewKeyDown({ if ($_.Key -eq 'Escape') { & $shut } })
+    $w.Add_Loaded({ $w.Left = ([Windows.SystemParameters]::PrimaryScreenWidth - $w.ActualWidth) / 2; $w.Top = ([Windows.SystemParameters]::PrimaryScreenHeight - $w.ActualHeight) / 2 })
+    $w.Add_ContentRendered({
+        $null = $w.Activate(); $null = $no.Focus()  # a stray Enter means no
+        $a = New-Object Windows.Media.Animation.DoubleAnimation 0, 1, (New-Object Windows.Duration ([TimeSpan]::FromMilliseconds(180)))
+        $w.BeginAnimation([Windows.UIElement]::OpacityProperty, $a)
+    })
+    $late = New-Object Windows.Threading.DispatcherTimer; $late.Interval = [TimeSpan]::FromSeconds(90)
+    $late.Add_Tick({ $late.Stop(); & $shut }); $late.Start()
+    $null = $w.ShowDialog(); $late.Stop()
+    @{ yes = [bool]$script:agreed }
+}
+
 $link = New-Object Net.Sockets.TcpClient '127.0.0.1', ([int]$env:JARVIS_PORT)
 $utf8 = New-Object Text.UTF8Encoding $false
 $reader = New-Object IO.StreamReader $link.GetStream(), $utf8
 $writer = New-Object IO.StreamWriter $link.GetStream(), $utf8; $writer.AutoFlush = $true
 $writer.WriteLine($env:JARVIS_KEY); $writer.WriteLine('ready')
 while ($null -ne ($line = $reader.ReadLine())) {
-    try { $answer = Read-Typed } catch { $answer = @{ error = "$_" } }
+    try { $m = $line | ConvertFrom-Json; $answer = if ($m.do -eq 'confirm') { Read-Answer $m } else { Read-Typed } } catch { $answer = @{ error = "$_" } }
     $writer.WriteLine((ConvertTo-Json -Compress -InputObject $answer))
 }

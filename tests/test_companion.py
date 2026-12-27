@@ -60,6 +60,9 @@ class Desk:
             process = type("P", (), {"pid": 1})
 
             def __init__(self, script):
+                self.script = script
+
+            def close(self):
                 pass
 
             def patient(self):
@@ -70,6 +73,11 @@ class Desk:
 
             def ask(self, **m):
                 desk.asked.append(m.get("do"))
+                if m.get("do") == "confirm":
+                    desk.cards.append(m)
+                    return {"yes": desk.agree}
+                if self.script == "hands.ps1":
+                    return desk.hand(m)
                 if m.get("do") == "read":
                     return {"lines": [*desk.lines, ["word " * 30, 0, .5, 1, 1]] if desk.much else desk.lines}
                 if m.get("do") == "type":
@@ -85,6 +93,41 @@ class Desk:
                 return {"ok": True}
         self.Helper, self.much, self.lines = Helper, True, LINES
         self.buttons, self.address, self.typed = [], "", ""
+        self.cards, self.agree, self.things, self.app, self.pushed, self.keys, self.written = [], False, [], "msedge", [], [], ""
+        self.focus, self.use, self.windows = {"name": "Notes", "kind": "Edit", "password": False, "writable": True, "app": "msedge"}, (5, 5, 0), []
+        self.apps, self.launched, self.after, self.done_to = [["Notepad", "n!App"], ["Windows PowerShell", "p"], ["Spotify", "s"]], [], None, []
+
+    def hand(self, m):
+        if m["do"] == "things":
+            return {"things": self.things, "round": 1, "address": self.address, "title": "A page", "app": self.app}
+        if m["do"] in ("push", "field"):
+            if m["do"] == "push":
+                self.pushed.append(m["name"])
+                if self.after:
+                    self.things = self.after.pop(0)
+            else:
+                self.focus = {**self.focus, "name": m["name"]}
+            return {"ok": True}
+        if m["do"] == "app":
+            self.launched.append(m["id"])
+            return {"ok": True}
+        return {"focus": self.focus, "windows": {"windows": self.windows}, "apps": {"apps": self.apps}}[m["do"]]
+
+    def touched(self):
+        return self.use
+
+    def bring_front(self, window):
+        self.done_to.append(("front", window))
+        return True
+
+    def window_do(self, window, what):
+        self.done_to.append((what, window))
+
+    def press_keys(self, names):
+        self.keys.append("+".join(names))
+
+    def write_text(self, text):
+        self.written += text
 
     def click_through(self, pid):
         return 6
@@ -121,7 +164,7 @@ class Model:
 
     picked = {"tasks": [2]}
 
-    def choose(self, messages, form):
+    def choose(self, messages, form, limit=80):
         self.sent.append(messages)
         return self.picked
 
@@ -375,7 +418,7 @@ def test_a_guide_looks_different_and_a_question_in_it_does_not():
 def test_it_opens_by_asking_what_they_need():
     c, desk, model = jarvis()
     c.welcome()
-    assert "What would you like help with?" in said(desk)[-1] and len(rows(desk)) == 4 and c.walk is None
+    assert "What would you like help with?" in said(desk)[-1] and len(rows(desk)) == 5 and c.walk is None
     c.welcome()
     assert said(desk)[-1] == "What would you like help with?" and not model.sent
 

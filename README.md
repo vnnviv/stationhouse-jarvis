@@ -1,6 +1,6 @@
 # Stationhouse Jarvis
 
-Read-only Stationhouse tools for a local assistant that runs on open models, and a small test for choosing which model to run.
+An open assistant for doing research on Stationhouse. It listens, looks at the screen, answers aloud, points, and, when allowed, presses and types. Everything runs on the contributor's own computer with open models.
 
 ## Contents
 
@@ -33,12 +33,14 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 - Six read-only tools: `list_projects`, `open_tasks`, `read_task`, `prs_to_review`, `latest_research`, `design_guide`.
 - A **model test** of 18 questions: 10 that need one specific tool, 4 **negative controls** that need no tool, and 4 that ask for something the assistant is not able to do.
 - **Jarvis on the screen** (Windows): it listens without a button, answers aloud, and puts a box around the thing it is talking about.
+- **Screen control** (Windows, off until allowed): it presses buttons, types the person's words, opens apps and websites, and works through a goal in several steps.
 - Typed questions through `ultron ask` and `ultron chat`.
 
 **Not implemented**
 
 - The floating desktop orb. OpenUltron's orb does not load tool servers, so a question spoken to it does not reach these tools. `ultron chat --voice` uses the same code as typed chat and is expected to work, but it has not been tried with a microphone.
-- Anything that changes Stationhouse. The assistant cannot claim a task, comment, send a message, answer a design-review question or submit an incident assessment. These stay with the contributor.
+- Anything that changes Stationhouse without the contributor. The tools are read-only. With screen control, a button that claims, submits, posts or sends is pressed only after the contributor presses "Yes" on a card. Jarvis does not write design-review answers or incident assessments.
+- Fine-tuning. Jarvis knows Stationhouse by reading its project pages each time it starts. The language model itself has not been trained on them.
 
 **First results.** `qwen3.5:4b`, tested on Windows 11 on a laptop with 16 GB of memory and no supported graphics card, 18 questions with three tries each:
 
@@ -146,10 +148,25 @@ There is no window and no button. A small light at the top of the screen shows t
 | Type instead of talk | **Ctrl+Shift+Enter** opens a slim bar. It also works while the microphone is off |
 | Turn the microphone off or on | **Ctrl+Shift+Space** when Jarvis is quiet (or **Ctrl+Shift+F9** or F10 if another app uses that; Jarvis shows which one when it starts), or say "stop listening" to turn it off |
 | Clear the screen | "Never mind" |
+| Allow or stop screen control | "Take control", "turn off control" |
+| Press, tick or choose something | "Click Settings", "open Tasks and then click Open to claim" |
+| Type | "Type hello in the title box", "search for steering vectors" |
+| Use keys and windows | "Press tab", "copy that", "new tab", "switch to Notepad", "minimize this" |
+| Give it a goal | "Go to the Marin project and find the tasks about baselines for me" |
 | Open the research screen | "Open the guide" |
 | Close Jarvis | "Goodbye Jarvis" |
 
 When Jarvis starts, it asks what the person needs. It answers questions by default, in teal. It shows someone around only when asked to, and then the box, the light, the glow at the edges and a label that says "Showing you around" are amber until the guide ends. A question asked during a guide is answered in teal first.
+
+**Screen control** is off at first. Asking for it opens a card that says what it covers, and only a press on that card switches it on. While Jarvis works, the box and the edges are violet, and the label shows the step.
+
+- **It boxes each thing before pressing it.** The mouse pointer never moves, because Jarvis uses the names Windows gives to screen readers.
+- **Some presses need a yes on a card every time**: anything named like starting, claiming, submitting, posting, sending, installing, deleting or closing, any button without a name, most buttons on Stationhouse, changes in Windows Settings, and Enter outside a search box. A spoken yes does not count.
+- **Some things are never done**: typing in password or card fields, pressing payment buttons, and using command windows or password managers.
+- **Only words the person said are typed.** The model cannot make up a text, so research answers stay the contributor's own.
+- **The person comes first.** Moving the mouse, pressing a key, saying "stop" or pressing **Esc** twice ends the work.
+
+These checks go by the names of buttons, so a misleading name can get past them. Plain commands skip the language model. A goal with several steps depends on a small model choosing each step, which is slower and can go wrong. It stops after 12 steps or when nothing changes.
 
 **Guides** show a checklist at the top right.
 
@@ -165,6 +182,7 @@ The steps and questions are fixed, so they do not depend on the language model. 
 | Seeing | One picture of the main screen is taken when someone starts to speak, read by the text reader built into Windows, and deleted. While the task guide is open, a new picture is compared with the last one about every second. The picture itself goes to the model only when the screen has little text. |
 | Pointing | Windows gives the exact edges and names of buttons, links and tabs in the front window, the same way it does for screen readers. When someone names one of them, the box appears without asking the language model. For other questions, the model names a numbered line of the text it was given, and Jarvis draws a box around that line. What is typed into a box is not read this way, except the browser's address bar. |
 | Knowing the task | When the browser shows a Stationhouse task, or someone says its number, Jarvis reads the full task from Stationhouse instead of relying on the text on the screen. |
+| Knowing the projects | When Jarvis starts, it reads each project's own page, latest update and findings through the Stationhouse tool. A question gets the few passages that share its words. |
 | Speaking | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open speech model (Apache-2.0), through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). It is downloaded once, about 205 MB. A Windows voice is used if it cannot run. |
 
 Sound, pictures and answers stay on the computer. The overlay, checklists, drawing on the screen, showing words before the voice, acting on short commands early, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
@@ -172,7 +190,7 @@ Sound, pictures and answers stay on the computer. The overlay, checklists, drawi
 - Everything visible on the main screen is read when a question is asked, including private messages.
 - Anyone near the microphone can be heard. The model is told to ignore talk that is meant for someone else, but it can get this wrong. Pause Jarvis when other people have not agreed to it.
 - It can box text and named buttons, not pictures. Some apps do not give their buttons to Windows, and then only text works.
-- It looks, points, talks, scrolls and opens links and tabs on stationhouse.ai when told to. It does not press buttons, and it does not type. Links whose names suggest a change, such as claim, start, submit, post or delete, are left to the contributor.
+- With screen control off, it looks, points, talks, scrolls and opens links and tabs on stationhouse.ai when told to. It does not press buttons or type.
 - Talking over Jarvis depends on the laptop filtering out its own speakers. In a loud room, **Esc** twice is more reliable.
 
 ---

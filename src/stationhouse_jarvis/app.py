@@ -62,9 +62,9 @@ class Jarvis:
         """A short answer for speaking aloud, piece by piece."""
         return self._chat(messages, 220)
 
-    def choose(self, messages: list, form: dict) -> dict:
+    def choose(self, messages: list, form: dict, limit: int = 80) -> dict:
         """An answer that has to fit `form`, a JSON schema, so that the model can only pick from what exists."""
-        return json.loads("".join(self._chat(messages, 80, form)))
+        return json.loads("".join(self._chat(messages, limit, form)))
 
     def prime(self, messages: list) -> None:
         """Let the model read the screen while the person is still talking, so that its answer starts sooner."""

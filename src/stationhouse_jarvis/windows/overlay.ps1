@@ -77,22 +77,23 @@ $script:boxed = $false
 function Set-Fade($what, $to, $ms = 250) { $what.BeginAnimation($fadeP, (New-Animation $null $to $ms)) }
 function Set-State($name, $text) {
     $colour = @{ listening = '#3CD6B4'; thinking = '#A07CFF'; talking = '#FF9A62'; ready = '#3CD6B4'; paused = '#9A9A9A' }[$name]
-    if ($script:guiding -and $name -ne 'paused') { $colour = $guideColour }
+    if ($script:guiding -and $name -ne 'paused') { $colour = $script:modeColour }
     $core.Color = [Windows.Media.ColorConverter]::ConvertFromString($colour)
     $awake = $name -in 'listening', 'thinking', 'talking'
     Set-Fade $orb $(if ($awake) { 1 } else { .5 })
     if ($text) { $label.Text = $text; Set-Fade $pill 1 } else { Set-Fade $pill 0 }
     foreach ($s in $strips) { Set-Fade $s.FindName('glow') $(if ($awake) { 1 } else { 0 }) 400 }
 }
-# Showing someone around looks different from answering: amber, with its label always in view.
-$guideColour = '#F2B84B'; $script:guiding = $false
+# Showing someone around looks different from answering: amber, with its label always in view. Working for them is violet.
+$guideColour = '#F2B84B'; $doingColour = '#B58CFF'; $script:modeColour = $guideColour; $script:guiding = $false
 function Set-Guiding($on) {
     $script:guiding = [bool]$on
-    $c = if ($on) { $guideColour } else { '#3CD6B4' }
+    $doing = "$on" -eq 'doing'; $script:modeColour = if ($doing) { $doingColour } else { $guideColour }
+    $c = if ($on) { $script:modeColour } else { '#3CD6B4' }
     $brush = New-Object Windows.Media.BrushConverter
     $box.BorderBrush = $brush.ConvertFromString($c); $box.Background = $brush.ConvertFromString('#26' + $c.Substring(1))
-    $pill.BorderBrush = $brush.ConvertFromString($(if ($on) { $guideColour } else { '#30000000' }))
-    $edges = if ($on) { $guideColour, '#FFDC94', $guideColour } else { '#3CD6B4', '#58A6FF', '#3CD6B4' }
+    $pill.BorderBrush = $brush.ConvertFromString($(if ($on) { $c } else { '#30000000' }))
+    $edges = if ($doing) { $doingColour, '#E0CCFF', $doingColour } elseif ($on) { $guideColour, '#FFDC94', $guideColour } else { '#3CD6B4', '#58A6FF', '#3CD6B4' }
     foreach ($s in $strips) {
         foreach ($i in 0..2) { $s.FindName('paint').Fill.GradientStops[$i].Color = [Windows.Media.ColorConverter]::ConvertFromString($edges[$i]) }
     }
