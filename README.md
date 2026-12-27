@@ -73,7 +73,7 @@ It started as an add-on for [OpenUltron](https://github.com/codeWithNitish01/Ope
 **Not implemented**
 
 - Anything that changes Stationhouse without the contributor. The tools are read-only. On Stationhouse, screen control only points at such buttons, and the contributor presses them. Jarvis does not write design-review answers or incident assessments.
-- A tested choice of model for research sessions. The tests below cover choosing a tool and judging single sentences. No measured results exist yet for whole answers, or for how `gpt-oss-120b` compares.
+- A test of whole answers. The model tests below cover choosing a tool, judging single sentences and choosing papers. No measured results exist yet for whole answers, or for how `gpt-oss-120b` compares.
 - Fine-tuning. Jarvis knows Stationhouse by reading its project pages each time it starts. The language model itself has not been trained on them.
 
 **What changed on the `research-session` branch**
@@ -303,6 +303,18 @@ stationhouse-jarvis-bench qwen3.5:4b qwen3.5:9b
 The test sends each question three times and never runs a tool. It reports how many questions each model passes, a 95% Wilson interval, and the median time per reply. `qwen3.5:9b` is a 6.6 GB download and is only worth trying with about 16 GB of memory.
 
 `granite4.2:8b` (5.3 GB) is a third candidate. In [another project's test](https://github.com/oweber3/Jarvis/blob/main/docs/TOOL_MODEL_BENCHMARK.md) of 28 computer-control requests on a 12 GB graphics card, it was correct in 70 of 84 runs, against 64 for a `qwen3.5:9b` setup and 63 for `qwen3.5:4b`. Those requests differ from the ones here, so the result may not carry over.
+
+**Small models for research.** Five open models did two parts of a research session on a cloud computer with 4 processor cores and no graphics card. The labels were written by hand, and the sets are small.
+
+| Model | Answers found, set used while building | Answers found, set kept apart | Wrong sentences let in | Relevant papers kept, of 37 | Unrelated papers let in |
+| --- | --- | --- | --- | --- | --- |
+| `qwen3.5:4b` | 17 of 19 | 10 of 10 | 4 of 46 | 31 | 1 |
+| `gemma4:e2b` | 10 of 19 | 6 of 10 | 2 of 46 | 25 | 3 |
+| `qwen3.5:2b` | 6 of 19 | 7 of 10 | 3 of 46 | 15 | 2 |
+| `granite4.1:3b` | 5 of 19 | 5 of 10 | 1 of 46 | 21 | 7 |
+| `ministral-3:3b` | 3 of 19 | 1 of 10 | 0 of 46 | 18 | 1 |
+
+`qwen3.5:4b` stays the default. The instructions were written with it, which may favor it. `ministral-3:3b` needed a hand-written chat template to run, which may have held it back. `gemma4:e2b` took 2 seconds a sentence against 5, but missed about half of the answers.
 
 The evidence test asks one model to judge 75 sentences. It takes about five minutes:
 
