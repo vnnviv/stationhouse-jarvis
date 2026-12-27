@@ -26,19 +26,19 @@ class Brain:
 
     def choose(self, messages, form, limit=80):
         self.sent.append(messages)
-        for kind in ("questions", "lines", "helps", "answer", "keep", "question"):
+        for kind in ("questions", "helps", "answer", "keep", "question"):
             if kind in form["properties"]:
                 got = self.say[kind]
                 if isinstance(got, Exception):
                     raise got
-                if kind == "helps":  # one judgement per line, in turn
-                    self.judged = getattr(self, "judged", -1) + 1
-                    return got[self.judged % len(got)]
+                if kind == "helps":  # a judgement for the sentence that holds these words
+                    line = messages[-1]["content"].split("<sentence>")[1]
+                    return next((j for words, j in got if words in line), {"helps": "other", "fit": "background"})
                 return got if isinstance(got, dict) else {kind: got}
 
 
 GOOD = dict(questions={"questions": ["Which kind of model do you mean?"], "searches": ["steering neuron conspiracies language model"]},
-            lines=[1, 4], helps=[{"helps": "answers", "fit": "supports"}, {"helps": "answers", "fit": "against"}],
+            helps=[("40 of 100", {"helps": "answers", "fit": "supports"}), ("did not change", {"helps": "answers", "fit": "against"})],
             answer={"answer": [{"text": "One neuron can change what a model says.", "from": [1, 2]}], "agree": "", "disagree": "One neuron did change what the model says in one test, and did not change it in the other.", "unsure": "Few prompts.", "missing": "Larger models."},
             question={"question": "What would change your mind?"})
 
@@ -67,8 +67,8 @@ def test_quotes_are_the_sources_own_words_with_a_link(session):
         assert q["quote"] in PAPER["text"] + OTHER["text"] and q["link"].startswith(out["sources"][q["source"]]["url"] + "#:~:text=")
     assert {q["fit"] for q in out["quotes"]} == {"supports", "against"} and out["trouble"] == ["Web search: That site is busy."]
     session.jarvis.say["answer"]["disagree"] = ""
-    assert "Quote 1 fits" in session.look(True, wait=True)["result"]["disagree"]  # a difference is never dropped
-    assert "Yes, I think it does" in session.jarvis.sent[2][1]["content"] and "Yes, I think" not in session.jarvis.sent[1][1]["content"]
+    assert "seems to go against it" in session.look(True, wait=True)["result"]["disagree"]  # a difference is never dropped
+    assert "Yes, I think it does" in session.jarvis.sent[1][1]["content"]
 
 
 def test_a_number_that_is_not_in_the_quote_is_not_an_answer():
@@ -99,7 +99,7 @@ def test_a_retracted_paper_is_never_evidence():
 
 
 def test_the_model_being_off_still_leaves_the_sources(session):
-    session.jarvis.say.update(questions=OSError(), lines=OSError())
+    session.jarvis.say.update(questions=OSError(), helps=OSError())
     out = session.start(QUESTION)
     assert out["asks"][0]["ask"] == research.EXPECT and out["searches"] == ["steering neuron language model conspiracies"]
     out = session.look(True, wait=True)
@@ -133,10 +133,10 @@ def test_an_invented_reason_or_order_is_not_shown_as_an_answer():
 
 
 def test_related_lines_without_an_answer_are_not_summed_up(session):
-    session.jarvis.say.update(lines=[1, 2], helps=[{"helps": "partly", "fit": "supports"}, {"helps": "other", "fit": "against"}])
+    session.jarvis.say["helps"] = [("40 of 100", {"helps": "partly", "fit": "supports"})]
     session.start(QUESTION)
     out = session.look(True, wait=True)
-    assert [q["fit"] for q in out["quotes"]] == ["background"] and out["result"]["near"] and not out["result"]["answer"] and len(session.jarvis.sent) == 4
+    assert [q["fit"] for q in out["quotes"]] == ["background"] and out["result"]["near"] and not out["result"]["answer"] and not any("<evidence>" in m[1]["content"] for m in session.jarvis.sent)
 
 
 def test_a_name_that_no_source_uses_is_said_and_never_answered(session):
@@ -164,6 +164,18 @@ def test_a_summary_that_says_it_found_nothing_is_not_an_answer():
     assert out["answer"][0]["text"].startswith("The authors need") and out["loose"] and not out["agree"]
 
 
+def test_a_warning_in_the_next_sentence_comes_along(session, monkeypatch):
+    text = "Steering one neuron raised what the language model says about conspiracies in 40 of 100 replies. These numbers are provisional, because a cooking model did the same."
+    monkeypatch.setattr(web_sources, "look", lambda w: ([{**PAPER, "text": text}], []))
+    session.start(QUESTION)
+    session.jarvis.say["answer"]["answer"] = [{"text": "Steering one neuron raised what the model says about conspiracies.", "from": [1]}]
+    assert "provisional" in session.look(True, wait=True)["result"]["but"][0]["text"]
+
+
+def test_ums_take_their_commas_with_them():
+    assert research.parts("I think maybe they agree because, you know, people click on nice answers") == ["I think maybe they agree because people click on nice answers"]
+
+
 def test_a_further_question_never_suggests_a_design(session):
     session.start(QUESTION)
     session.jarvis.say["question"] = {"question": "Would comparing it with random neurons help?"}
@@ -176,7 +188,7 @@ def test_low_memory_is_said_before_the_model_is_loaded(session, monkeypatch):
     with pytest.raises(platform.LowMemory, match="1.5 GB"):
         j.choose([], {})
     session.start(QUESTION)
-    session.jarvis.say["lines"] = platform.LowMemory("Close something big.")
+    session.jarvis.say["helps"] = platform.LowMemory("Close something big.")
     assert session.look(True, wait=True)["error"].startswith("Close something big. There is no summary")
 
 
@@ -223,7 +235,7 @@ def test_a_page_they_add_is_used_first(session, monkeypatch):
     session.start(QUESTION)
     session.look(False, wait=True)
     monkeypatch.setattr(web_sources, "page", lambda url: {**OTHER, "url": url})
-    session.jarvis.say.update(lines=[1], helps=[{"helps": "partly"}])
+    session.jarvis.say["helps"] = [("", {"helps": "partly"})]
     out = session.add_page("https://example.org/a", wait=True)
     assert out["sources"][0]["about"] == "you added this" and out["quotes"]
 
