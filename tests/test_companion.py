@@ -95,6 +95,10 @@ class Model:
     def __init__(self, answer):
         self.answer, self.sent = answer, []
 
+    class voice:
+        """The natural voice isn't installed here, so the Windows one is used."""
+        save = None
+
     def reply(self, messages):
         self.sent.append(messages)
         yield from self.answer
@@ -274,7 +278,7 @@ def test_captions_only_and_text_size_are_remembered():
     c.hear("Make the text bigger")
     assert not desk.played
     again, desk2, _ = jarvis()
-    assert again.settings == {"aloud": False, "font": 20} and {"font": 20} in desk2.shown
+    assert (again.settings["aloud"], again.settings["font"]) == (False, 20) and {"font": 20} in desk2.shown
 
 
 def test_the_checklist_is_not_read_back_as_part_of_the_page():
@@ -292,3 +296,41 @@ def test_a_changed_screen_is_noticed(tmp_path):
     assert changed and not desktop.screen_changed(str(p), first)[0]
     p.write_bytes(bytes(54) + b"\xff" * 400_000 + bytes(3_600_000))
     assert desktop.screen_changed(str(p), first)[0]
+
+
+def test_the_voice_and_its_speed_can_be_changed():
+    c, desk, model = jarvis("ok.")
+    used = []
+
+    class Natural:
+        def save(self, text, path, name, speed):
+            used.append((name, speed))
+            desk.Helper("").ask(do="speak", to=path)
+    model.voice = Natural()
+    c.hear("Can you change your voice?")
+    c.hear("Talk slower")
+    assert used == [("Emma", 1.0), ("Emma", .85)] and not model.sent and len(desk.played) == 2
+
+
+def test_the_windows_voice_steps_in():
+    c, desk, _ = jarvis("Hello there.")
+    c.hear("hello Jarvis")
+    assert "speak" in desk.asked and len(desk.played) == 1
+
+
+def test_stopping_an_answer_ends_it_and_does_not_hang():
+    c, desk, _ = jarvis("One. Two. Three. Four. ", "Five.")
+    desk.play = lambda *a: c.stop.set()
+    c.hear("count")
+    assert said(desk) == ["One."]
+
+
+def test_a_tampered_voice_file_is_refused(monkeypatch, tmp_path):
+    import io
+
+    from stationhouse_jarvis import voice
+    monkeypatch.setattr(voice, "FOLDER", tmp_path)
+    monkeypatch.setattr(voice.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"not the model"))
+    with pytest.raises(OSError):
+        voice.fetch("voices-v1.0.bin")
+    assert not list(tmp_path.iterdir())

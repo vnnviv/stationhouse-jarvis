@@ -135,6 +135,7 @@ There is no window and no button. A small light at the top of the screen shows t
 | Prepare a review | "Help me review this" |
 | Move through a guide | "Next", "back", "undo that", "read that back", "stop" |
 | Cut off an answer | **Esc** twice, or **Ctrl+Alt+J** |
+| Change how Jarvis sounds | "Change your voice" (four voices), "talk slower", "talk faster" |
 | Read instead of listen | "Captions only", "talk out loud again", "make the text bigger" |
 | Turn the microphone off or on | **Ctrl+Alt+J** when Jarvis is quiet, or say "stop listening" to turn it off |
 | Clear the screen | "Never mind" |
@@ -154,7 +155,7 @@ The steps and questions are fixed, so they do not depend on the language model. 
 | Hearing | The microphone stays open while the light is on. Sound is held in memory, turned into words by `faster-whisper`, and dropped. Jarvis stops listening while another app, such as a call, uses the microphone. |
 | Seeing | One picture of the main screen is taken when someone starts to speak, read by the text reader built into Windows, and deleted. While the task guide is open, a new picture is compared with the last one about every second. The picture itself goes to the model only when the screen has little text. |
 | Pointing | The model names a numbered line of the text it was given, and Jarvis circles that line. |
-| Speaking | A voice installed with Windows. |
+| Speaking | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open speech model (Apache-2.0), through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). It is downloaded once, about 120 MB. A Windows voice is used if it cannot run. |
 
 Sound, pictures and answers stay on the computer. The overlay, checklists, drawing on the screen, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
 

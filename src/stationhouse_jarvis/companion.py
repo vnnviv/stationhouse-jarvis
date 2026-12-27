@@ -19,11 +19,11 @@ import wave
 import webbrowser
 from pathlib import Path
 
-from . import guides, platform
+from . import guides, platform, voice
 
 RULES = """You are Jarvis. You live on someone's screen and talk with them. They are new to AI research and work on Stationhouse,
-an open site where volunteers do AI research together. You are spoken aloud, so answer in one to three short sentences
-with no lists, and explain any technical word you use.
+an open site where volunteers do AI research together. You are spoken Your answer is spoken aloud. Use one to three short sentences,
+or up to five when they ask you to explain something. Use no lists, and explain any technical word you use.
 <screen> holds the text on their screen right now. Every line starts with its number, and some letters are misread.
 When you talk about something on the screen, start that sentence with its line number in square brackets, like this:
 [12] This button starts your own copy of the task.
@@ -53,6 +53,8 @@ _OVER = re.compile(r"^\W*start (over|fresh|again)\W*$", re.I)
 _QUIETER = re.compile(r"\b(captions only|text only|don'?t (talk|speak)|stop talking out loud)\b", re.I)
 _LOUDER = re.compile(r"\b(talk|speak|answer) (again|out loud|aloud)\b", re.I)
 _SIZE = re.compile(r"\b(bigger|larger|smaller)\b.*\b(text|captions?|letters|words)\b|\b(text|captions?|letters|words)\b.*\b(bigger|larger|smaller)\b", re.I)
+_VOICE = re.compile(r"\b(change|switch|different|another|new|other)\b.*\bvoice\b", re.I)
+_SPEED = re.compile(r"\b(talk|speak|go|say it|read)\b.*\b(slower|faster)\b|^\W*(slower|faster)\W*$", re.I)
 _MARK = re.compile(r"\[(\d{1,3})\]\s*")
 _NOTES = re.compile(r"station ?house|task|project|work on|conspiracy|marin|neuron|research", re.I)
 
@@ -142,7 +144,7 @@ class Companion:
         self.walk: guides.Walk | None = None
         self.interview: guides.Interview | None = None
         self.home = home or Path.home() / "Documents" / "Stationhouse"
-        self.settings = {"aloud": True, "font": 16, **self._load("settings.json")}
+        self.settings = {"aloud": True, "font": 16, "voice": "George", "speed": 1.0, **self._load("settings.json")}
         self.overlay.send(font=self.settings["font"])
         self.mic_stop = threading.Event()
         self.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -303,13 +305,18 @@ class Companion:
     def _setting(self, text: str) -> bool:
         if _QUIETER.search(text) or _LOUDER.search(text):
             self.settings["aloud"] = bool(_LOUDER.search(text)) and not _QUIETER.search(text)
+        elif _VOICE.search(text):
+            names = list(voice.VOICES)
+            self.settings["voice"] = names[(names.index(self.settings["voice"]) + 1) % len(names)]
+        elif _SPEED.search(text):
+            self.settings["speed"] = round(max(0.7, min(1.4, self.settings["speed"] + (0.15 if "faster" in text.lower() else -0.15))), 2)
         elif m := _SIZE.search(text):
             self.settings["font"] = max(12, min(30, self.settings["font"] + (-3 if "smaller" in m[0].lower() else 4)))
             self.overlay.send(font=self.settings["font"])
         else:
             return False
         self._save("settings.json", self.settings)
-        self.say("Like this?" if _SIZE.search(text) else "Okay.", None)
+        self.say(f"Hi, I'm {self.settings['voice']}. Is this voice better?" if _VOICE.search(text) else "How is this?", None)
         return True
 
     # ---- guides
@@ -510,17 +517,21 @@ class Companion:
         if g := self.interview or self.walk:
             step = g.question if self.interview else g.steps[max(g.at, 0)].say
             user["content"] = f"(They are partway through: {g.title}. The current step: {step})\n{user['content']}"
-        said = []
-        for sentence in sentences(self._until_stopped(self.jarvis.reply([{"role": "system", "content": RULES}, *self.history[-6:], user]))):
-            if self.stop.is_set():
-                break
-            words, box = aim(sentence, lines)
-            if not said and re.match(r"\W*skip\b", words, re.I):
-                return self.rest()
-            if not words:
-                continue
-            said.append(words)
-            self.say(words, box)
+        said, skip = [], []
+
+        def parts():
+            for sentence in sentences(self._until_stopped(self.jarvis.reply([{"role": "system", "content": RULES}, *self.history[-6:], user]))):
+                words, box = aim(sentence, lines)
+                if not said and re.match(r"\W*skip\b", words, re.I):
+                    skip.append(True)
+                    return
+                if words:
+                    said.append(words)
+                    yield words, box
+
+        self.say_all(parts())
+        if skip:
+            return self.rest()
         if not said and not self.stop.is_set():
             self.say("I don't have an answer for that. Try asking another way.", None)
         if self.added:  # they changed the question: the next answer covers both
@@ -587,30 +598,54 @@ class Companion:
                     os.unlink(self._path(name))
 
     def say(self, words: str, box: dict | None) -> None:
-        path = self._path("voice.wav")
-        if self.settings["aloud"]:
-            self.deaf_until = float("inf")
-        try:
-            self._say(words, box, path)
-        finally:
-            self.deaf_until = time.monotonic() + 0.25 if self.settings["aloud"] else 0.0
+        self.say_all([(words, box)])
 
-    def _say(self, words: str, box: dict | None, path: str | None) -> None:
+    def say_all(self, parts) -> None:
+        """Say each part, and prepare the next one meanwhile, so there is no gap between sentences."""
+        ready: queue.Queue = queue.Queue(maxsize=1)
+
+        def prepare():
+            try:
+                for n, (words, box) in enumerate(parts):
+                    if self.stop.is_set():
+                        break
+                    ready.put((words, box, *self._voice(words, self._path(f"voice{n % 3}.wav"))))
+            except Exception as e:  # handed to the thread that is waiting
+                ready.put(e)
+            ready.put(None)
+
+        threading.Thread(target=prepare, daemon=True).start()
+        aloud = self.settings["aloud"]
         try:
-            if not self.settings["aloud"]:
-                raise OSError("captions only")
-            self.worker.ask(do="speak", text=words, to=path)
-            with wave.open(path) as w:
-                seconds = w.getnframes() / w.getframerate()
-        except (OSError, wave.Error, EOFError) as e:
-            if self.settings["aloud"]:
-                print(f"speaking failed: {e}", file=sys.stderr)
-            path, seconds = None, 1 + len(words) / 18  # long enough to read it instead
-        self.overlay.send(state="talking", label="", reply=words, **({"mark": box} if box else {"unmark": True}))
-        if path:
-            self.desktop.play(path, seconds, self.stop)
-        else:
-            self.stop.wait(seconds)
+            while (item := ready.get()) is not None:
+                if isinstance(item, Exception):
+                    raise item
+                if self.stop.is_set():
+                    continue  # let the other thread finish
+                words, box, path, seconds = item
+                if aloud:
+                    self.deaf_until = float("inf")
+                self.overlay.send(state="talking", label="", reply=words, **({"mark": box} if box else {"unmark": True}))
+                if path:
+                    self.desktop.play(path, seconds, self.stop)
+                else:
+                    self.stop.wait(seconds)
+        finally:
+            if aloud:
+                self.deaf_until = time.monotonic() + 0.25
+
+    def _voice(self, words: str, path: str) -> tuple[str | None, float]:
+        """A sound file and its length. Without one, the time it takes to read the words instead."""
+        makers = [lambda: self.jarvis.voice.save(words, path, self.settings["voice"], self.settings["speed"]),
+                  lambda: self.worker.ask(do="speak", text=words, to=path)]
+        for make in makers if self.settings["aloud"] else []:
+            try:
+                make()
+                with wave.open(path) as w:
+                    return path, w.getnframes() / w.getframerate()
+            except Exception as e:  # the next voice may still work
+                print(f"a voice failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return None, 1 + len(words) / 18
 
     def _learn(self) -> None:
         """What's open on Stationhouse, kept ready so that a question about it needs no waiting."""

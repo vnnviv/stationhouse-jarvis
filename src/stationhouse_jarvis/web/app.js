@@ -167,9 +167,27 @@ async function show(focus = true) {
   if (focus) $("main").focus({ preventScroll: true }); window.scrollTo(0, 0);
 }
 
-function say(text) {
+let sound = null, saying = 0;
+// Jarvis's own voice, sentence by sentence. The browser's local voice steps in when that one isn't installed.
+async function say(text) {
+  const mine = ++saying, was = sound; sound = null;
+  window.speechSynthesis?.cancel();
+  if (was) { was.pause(); return; }
+  const make = (t) => fetch("/api/speak", { method: "POST", headers: { "X-Jarvis": "1" }, body: t }).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+  const parts = text.slice(0, 6000).match(/[^.!?]+[.!?]*\s*/g) || [];
+  let next = make(parts[0] || "");
+  for (let i = 0; i < parts.length; i++) {
+    const blob = await next; if (mine !== saying) return;
+    if (!blob) return browserSay(parts.slice(i).join(""));
+    next = parts[i + 1] ? make(parts[i + 1]) : null;
+    const url = URL.createObjectURL(blob); sound = new Audio(url);
+    await new Promise((done) => { sound.onended = sound.onpause = sound.onerror = done; sound.play().catch(done); });
+    URL.revokeObjectURL(url); if (mine !== saying) return;
+  }
+  sound = null;
+}
+function browserSay(text) {
   if (!("speechSynthesis" in window)) return;
-  if (speechSynthesis.speaking) { speechSynthesis.cancel(); return; }
   const u = new SpeechSynthesisUtterance(text.slice(0, 3000)), voices = speechSynthesis.getVoices().filter((v) => v.localService && v.lang.startsWith("en"));
   if (voices[0]) u.voice = voices[0]; speechSynthesis.speak(u);
 }

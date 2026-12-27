@@ -9,7 +9,7 @@ authors = [{ name = "Vivian Chan" }]
 dependencies = ["mcp>=2.3,<3"]
 
 [project.optional-dependencies]
-voice = ["faster-whisper>=1.0", "av>=11,<19"]
+voice = ["faster-whisper>=1.0", "av>=11,<19", "kokoro-onnx>=0.7,<0.8"]
 dev = ["pytest"]
 
 [project.scripts]

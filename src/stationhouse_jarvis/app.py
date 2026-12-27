@@ -21,6 +21,7 @@ from importlib.resources import files
 from urllib.parse import parse_qs, urlparse
 
 from . import platform
+from .voice import Voice
 
 STAGES = ("Claim", "Unit and metric", "Controls", "Data", "Noise", "Readout")
 PAGES = ("/", "/app.js", "/app.css")
@@ -37,6 +38,7 @@ class Jarvis:
     def __init__(self, model: str, ollama: str, whisper: str = "base.en"):
         self.model, self.ollama, self.whisper_name = model, ollama.rstrip("/"), whisper
         self._whisper, self._lock = None, threading.Lock()
+        self.voice = Voice()
 
     def status(self) -> dict:
         try:
@@ -54,13 +56,17 @@ class Jarvis:
 
     def reply(self, messages: list):
         """A short answer for speaking aloud, piece by piece."""
-        return self._chat(messages, 160)
+        return self._chat(messages, 220)
 
     def warm(self) -> None:
         """Load both models now, so the first question isn't the slow one."""
         import numpy as np
 
         self.words(np.zeros(8000, np.float32))
+        try:
+            self.voice.load()  # downloads the voice the first time
+        except Exception as e:
+            print(f"the natural voice isn't available: {type(e).__name__}: {e}", file=sys.stderr)
         try:
             for _ in self._chat([{"role": "user", "content": "hi"}], 1):
                 pass
@@ -133,7 +139,7 @@ def handler(jarvis: Jarvis, port: int):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "
-                             "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+                             "connect-src 'self'; img-src 'self' data:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -192,9 +198,22 @@ def handler(jarvis: Jarvis, port: int):
                 except Exception as e:  # the speech model can fail in many ways; the page still works
                     print(f"speech to text failed: {e}", file=sys.stderr)
                     return self._json({"error": "I couldn't turn that recording into text. You can type instead."}, 502)
+            if self.path == "/api/speak":
+                return self._speak(body)
             if self.path == "/api/ask":
                 return self._answer(body, lambda d: jarvis.ask(str(d["question"]), str(d.get("page", ""))))
             self._json({"error": "No such page."}, 404)
+
+        def _speak(self, body: bytes):
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+                path = os.path.join(d, "voice.wav")
+                try:
+                    jarvis.voice.save(body.decode()[:1500], path)
+                    with open(path, "rb") as f:
+                        return self._send(f.read(), "audio/wav")
+                except Exception as e:  # the page has the browser's voice to fall back on
+                    print(f"speaking failed: {type(e).__name__}: {e}", file=sys.stderr)
+                    self._json({"error": "The natural voice isn't available."}, 502)
 
         def _answer(self, body: bytes, start):
             try:
