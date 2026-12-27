@@ -20,7 +20,7 @@ import wave
 import webbrowser
 from pathlib import Path
 
-from . import guides, hands, library, offers, platform, research, voice, web_sources
+from . import guides, hands, library, offers, platform, reading, research, voice, web_sources
 
 RULES = """You are Jarvis. You live on someone's screen and talk with them. They are new to AI research and work on Stationhouse,
 an open site where volunteers do AI research together. Your answer is spoken aloud. Use one to three short sentences,
@@ -136,6 +136,8 @@ _COMPARE = re.compile(_POLITE + r"(?:(?:help me )?compare\b.*\b(?:two|both|them|
 _SETUP = re.compile(r"\b(set ?up|get|download|install|finish) (your|jarvis'?s?) (own )?(ai|a\.i\.|model|brain)\b", re.I)
 _NO = re.compile(r"^\W*(no|nope|nah|don'?t|do not|leave it|not now|discard)\b", re.I)
 _ONLY = re.compile(r"\b(only|just) stationhouse\b|\bstationhouse only\b", re.I)
+_READ_SCREEN = re.compile(_POLITE + r"(?:help me )?(?:(?:read|look (?:at|through)|go through|scan|check out)\b(?: along)?(?: with me)?(?: (?:all|the rest) of)? (?:this|that|the|my) (?:whole |entire |full |open )?(?:pdf|paper|article|document|preprint|study|thesis|chapter)"
+                          r"(?: (?:on|in|from) (?:my|the|this) (?:screen|window|browser|computer))?(?: (?:that )?i(?:'ve| have) (?:got )?open(?:ed)?| that's open)?(?: (?:with|for) me)?|read what(?:'s| is) on (?:my|the) screen|read along(?: with me)?)(?: please)?\W*$", re.I)
 _SAVE = re.compile(r"^\W*(?:jarvis\W+)?(?:please |can you |could you )?save (it|this|that|my \w+|the \w+|them|everything)( please)?\W*$", re.I)
 _DONE = re.compile(r"^\W*(?:jarvis\W+)?(?:i'?m |we'?re |let'?s )?(finish(ed)?|done|end|exit|that'?s all|stop)( (the |this |my )?(research|session|with this))?( session)?\W*$", re.I)
 _SOURCE = re.compile(r"\b(?:open|show(?: me)?|go to|take me to|read)\b.{0,12}\b(?:source|quote|number|link|paper|evidence)\s*(?:number )?(\d+|one|two|three|four|five|six)\b", re.I)
@@ -331,6 +333,9 @@ class Companion:
         self.brain = getattr(jarvis, "brain", None)
         self.session = getattr(jarvis, "research", None)  # shared with the page
         self.library = self.session.shelf if self.session else library.Library()
+        self.along: reading.Paper | None = None  # a paper that they scroll through while Jarvis reads along
+        self.paper: dict | None = None  # the paper that was read from their screen last, and the window it was in
+        self.paper_in = 0
         self.waiting = ""  # what the next words answer: a question, the web, or saving
         self.quote = -1  # which quote they are going through
         self.unread = 0  # which quote to start with when they say yes
@@ -687,6 +692,8 @@ class Companion:
         self.warned = False
         if (self.walk or self.interview) and (_END.match(text) or _STOP.match(text)):
             return self.finish()
+        if self.along and (_DONE.match(text) or _NEXT.match(text)):
+            return self.finish_reading()
         if _STOP.match(text) and not (self.researching and _DONE.match(text) and not re.match(r"\W*(jarvis\W+)?stop\W*$", text, re.I)):
             self.waiting = ""
             return self.rest()
@@ -703,6 +710,9 @@ class Companion:
             self._save("about-me.json", {"said": self.about})
             self.say("Okay, I'll remember what you told me about yourself. Say, forget my interests, to undo that.", None)
             return self.rest()
+        found = self.researching and self.session and self.session.sources and _WHOLE_PAPER.search(text)  # one they found, and not one on the screen
+        if _READ_SCREEN.match(text) and not (self.interview or self.walk) and (not found or re.search(r"\b(screen|open|window)\b", text, re.I)):
+            return self.read_screen()
         if not (self.interview or self.walk) and self._research(text):
             return
         if _CHANGED.search(text):
@@ -1378,6 +1388,9 @@ class Companion:
             if 0 < n <= len(s.quotes) and re.match(r"\W*read\b", text, re.I):
                 self.read_quote(n - 1)
                 return True
+            if 0 < n <= len(s.quotes) and not s.quotes[n - 1]["link"]:
+                self.say(f"That one is from the paper on your screen, {s.sources[s.quotes[n - 1]['source']]['title']}, and I have no web page for it.", None)
+                return True
             if 0 < n <= len(s.quotes):
                 webbrowser.open(s.quotes[n - 1]["link"])
                 self.say(f"Here's the page for quote {n}. Your browser marks the sentence when it can find it.", None)
@@ -1466,6 +1479,102 @@ class Companion:
                 self.say(f"{e} Say, open it, to read it yourself.", None)
                 return self.rest()
         self.say("I've read all of it. Ask me about it, for example how many models they tested, what they compared with, or what they say its limits are.", None)
+        self.rest()
+
+    def read_screen(self) -> None:
+        """Read the paper they have open, from the pictures of their screen: from its top to its end, or along with them when the window can't be scrolled for them."""
+        window = self.front or self.desktop.front_handle()
+        paper, end = reading.Paper(self.desktop.title(window)), time.monotonic() + 600
+        self.say("I'll read it from your screen, from the top. The page moves by itself. Say stop, or press Escape twice, if you need me to stop.", None)
+        if not self.stop.is_set():
+            self.show("thinking", "Reading your paper")
+            for _ in range(4):  # a browser says how to move its pages only from the second time it is asked
+                if (moves := self._do(do="scroll", to="top").get("ok", False)) or self.stop.wait(0.5):
+                    break
+            for _ in range(reading.MOST if moves else 0):
+                time.sleep(0.35)  # let the page settle
+                if self.stop.is_set() or time.monotonic() > end or (self.front or self.desktop.front_handle()) != window:
+                    break
+                self._take_in(paper)
+                if not self._do(do="scroll", to="down").get("moved"):
+                    self._take_in(paper)
+                    break
+            if not moves and not self.stop.is_set():
+                self._take_in(paper)
+                self.along = paper
+                threading.Thread(target=self._read_along, args=(paper, window), daemon=True).start()
+                self.say("I can't move this window, so scroll through it at your own pace and I'll read along. Say, I'm done, at the end.", None)
+                self.show("ready", "Reading along")
+                return
+        self._have_read(paper, window)
+
+    def _take_in(self, paper) -> int:
+        shot = self._path(f"paper{threading.get_ident()}.bmp")
+        try:
+            self.desktop.photograph(shot)
+            return paper.add(self.worker.ask(do="read", path=shot, large=shot + ".large.bmp")["lines"], self.desktop.front_window())
+        except OSError as e:
+            print(f"reading along: {e}", file=sys.stderr)
+            return 0
+        finally:
+            for name in (shot, shot + ".large.bmp"):  # nothing of the screen is kept
+                if os.path.exists(name):
+                    os.unlink(name)
+
+    def _read_along(self, paper, window: int) -> None:
+        """Read each part once they have stopped scrolling, for as long as the paper is in front."""
+        before, shot, until, waited = None, self._path("along.bmp"), time.monotonic() + 3600, True
+        while self.along is paper and time.monotonic() < until:
+            time.sleep(0.4)
+            if self.paused or self.busy.is_set() or self.talking or (self.front or self.desktop.front_handle()) != window:
+                continue
+            try:
+                self.desktop.photograph(shot)
+                changed, before = self.desktop.screen_changed(shot, before)
+            except OSError as e:
+                print(f"reading along: {e}", file=sys.stderr)
+                continue
+            finally:
+                if os.path.exists(shot):
+                    os.unlink(shot)
+            if changed:
+                waited = True
+            elif waited:
+                waited = False
+                self._take_in(paper)
+
+    def finish_reading(self) -> None:
+        paper, self.along = self.along, None
+        self._have_read(paper, self.front or self.desktop.front_handle())
+
+    def _have_read(self, paper, window: int) -> None:
+        """Say what was read, and what it means for their question."""
+        source, s = paper.source(), self.session
+        count = len(source["text"].split())
+        if count < 80:
+            self.say("I couldn't find a paper to read here. Open it so I can see its words, and ask me again.", None)
+            return self.rest()
+        self.paper, self.paper_in = source, window
+        about = f"I've read {source['title'].rstrip('.')}, about {round(count, -2) or count} words. I can misread a letter or a number, so check what matters on the page."
+        if s is None or s.step != "ready":
+            if s is not None:
+                s.add_read(source)
+            self.say(f"{about} Ask me anything about it{', and I will use it when we search' if s is not None and s.step == 'asking' else '. When you have a research question, I will look in this paper too'}.", None)
+            return self.rest()
+        s.add_read(source)
+        turn, until = s.turn, time.monotonic() + 300
+        self.say(f"{about} Now I'm checking what it says about your question.", None)
+        while s.step == "looking" and s.turn == turn and time.monotonic() < until:
+            if self.stop.is_set():
+                return self.rest()
+            self.show("thinking", s.doing or "Checking")
+            time.sleep(0.2)
+        mine = [n for n, q in enumerate(s.quotes) if q["direct"] and s.sources[q["source"]]["title"] == source["title"]]
+        if mine:
+            self.unread, self.waiting = mine[0], "quotes"
+            self.say(f"{len(mine)} {'sentence' if len(mine) == 1 else 'sentences'} in it {'speaks' if len(mine) == 1 else 'speak'} to your question. Shall I read {'it' if len(mine) == 1 else 'them'}?", None)
+        else:
+            self.say("I found no sentence in it that answers your question. You can still ask me about it.", None)
         self.rest()
 
     def tried(self, named: str = "") -> None:
@@ -1568,8 +1677,11 @@ class Companion:
                      f"{'It is' if n == 1 else 'They start at'} quote {got['first'] + 1}. Shall I read it?", None)
         self.rest()
 
-    def _study(self, question: str) -> list:
+    def _study(self, question: str, paper: dict | None = None) -> list:
         """What the model is sent when they ask about their research: the evidence, and not the screen."""
+        if paper:  # no research question yet, only a paper
+            part = f"<source title=\"{paper['title'][:120]}\" read=\"parts of the whole paper\">\n{research.telling(question, paper['whole'])}\n</source>"
+            return [{"role": "system", "content": STUDY}, *self.history[-4:], {"role": "user", "content": f"<question>What does this paper say?</question>\n<sources>\n{part}\n</sources>\n\n{question[:800]}"}]
         s, now = self.session, self._source_now()
         quotes = "\n".join(f"{i}. ({s.sources[q['source']]['title'][:80]}) {q['quote'][:350]}" for i, q in enumerate(s.quotes, 1))
         found = " ".join(p["text"] for p in (s.result or {}).get("answer", []))
@@ -1763,6 +1875,7 @@ class Companion:
             step = g.question if self.interview else g.steps[max(g.at, 0)].say
             extra += f"(They are partway through: {g.title}. The current step: {step})\n"
         studying = self.researching and self.session.step == "ready" and bool(self.session.sources) and not picked and not self.interview and not self.walk and not _ON_SCREEN.search(question)
+        on_paper = self.paper is not None and not self.researching and not picked and not self.interview and not self.walk and not _ON_SCREEN.search(question) and self.paper_in == (self.front or self.desktop.front_handle())
         messages = self._messages(lines, picture, extra + question[:800])
         if _LOST_HERE.match(question):
             messages = self._messages(lines, picture, extra + "I'm new and lost. In two short sentences, tell me what this page is for, then the one thing "
@@ -1774,6 +1887,8 @@ class Companion:
             messages = [{"role": "system", "content": TELL}, {"role": "user", "content": f"<task>\n{about}\n</task>\n\n{question[:800]}"}]
         if studying:  # about what they are researching, so the screen would only get in the way
             lines, messages = [], self._study(question)
+        elif on_paper:
+            lines, messages = [], self._study(question, self.paper)
         said, skip = [], []
 
         def parts():
