@@ -413,3 +413,11 @@ def test_empty_doubts_are_left_out_and_a_misplaced_one_is_moved():
     say = {"answer": [{"text": "Accuracy dropped with longer prompts.", "from": [1]}], "unsure": "This could be wrong or not apply elsewhere.", "missing": "This applies to one small model and may not apply elsewhere."}
     out = research.checked(say, quotes)
     assert out["unsure"] == say["missing"] and not out["missing"]
+
+
+def test_the_searches_run_side_by_side_and_keep_their_order(session, monkeypatch):
+    together = threading.Barrier(2, timeout=5)  # opens only when both are searching at the same time
+    monkeypatch.setattr(web_sources, "look", lambda words: (together.wait(), ([{**PAPER, "url": f"https://example.org/{words}"}], [words]))[1])
+    session.start(QUESTION)
+    out = session.look(True, ["first", "second"], wait=True)
+    assert out["trouble"] == ["first", "second"] and [s["url"][-6:] for s in session.found] == ["/first", "second"] and not out["error"]

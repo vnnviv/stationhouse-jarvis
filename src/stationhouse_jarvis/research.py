@@ -13,6 +13,7 @@ import re
 import sys
 import threading
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import library, platform, web_sources
@@ -402,9 +403,9 @@ class Session:
             if not self.shelf.pages:
                 trouble.append("Stationhouse: its pages haven't loaded yet, so try again in a moment.")
             if web:
-                for words in self.searches:
-                    got, wrong = web_sources.look(words)
-                    found, trouble = found + got, trouble + wrong
+                with ThreadPoolExecutor(2) as pool:  # side by side, and still their own words first
+                    for got, wrong in pool.map(web_sources.look, self.searches):
+                        found, trouble = found + got, trouble + wrong
             merged: dict = {}
             for s in found:
                 key = (s["url"], s["title"]) if s["where"] == "Stationhouse" else s["url"]  # one project page has several parts
