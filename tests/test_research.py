@@ -71,6 +71,14 @@ def test_quotes_are_the_sources_own_words_with_a_link(session):
     assert "Yes, I think it does" in session.jarvis.sent[1][1]["content"]
 
 
+def test_the_searches_run_side_by_side_and_keep_their_order(session, monkeypatch):
+    together = threading.Barrier(2, timeout=5)  # opens only when both are searching at the same time
+    monkeypatch.setattr(web_sources, "look", lambda words: (together.wait(), ([{**PAPER, "url": f"https://example.org/{words}"}], [words]))[1])
+    session.start(QUESTION)
+    out = session.look(True, ["first", "second"], wait=True)
+    assert out["trouble"] == ["first", "second"] and [s["url"][-6:] for s in session.found] == ["/first", "second"] and not out["error"]
+
+
 def test_a_number_that_is_not_in_the_quote_is_not_an_answer():
     quotes = [{"source": 0, "quote": "It changed 40 of 100 replies."}, {"source": 1, "quote": "It changed nothing in replies."}]
     raw = {"answer": [{"text": "It changed 40 of 100 replies.", "from": [1]}, {"text": "It changed 90% of replies.", "from": [1]}, {"text": "Models are smart.", "from": [2]}, {"text": "No source.", "from": []}],
