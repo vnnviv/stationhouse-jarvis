@@ -8,6 +8,7 @@ Read-only Stationhouse tools for a local assistant that runs on open models, and
 - [Status and scope](#status-and-scope)
 - [Setup on Windows](#setup-on-windows)
 - [The research screen](#the-research-screen)
+- [The side window](#the-side-window)
 - [Asking by voice](#asking-by-voice)
 - [Choosing the model](#choosing-the-model)
 - [Related work](#related-work)
@@ -31,6 +32,7 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 - A **research screen**: a page on the contributor's own computer that follows five steps, from finding a task to reading findings, with an answer panel beside it.
 - Six read-only tools: `list_projects`, `open_tasks`, `read_task`, `prs_to_review`, `latest_research`, `design_guide`.
 - A **model test** of 18 questions: 10 that need one specific tool, 4 **negative controls** that need no tool, and 4 that ask for something the assistant is not able to do.
+- A **side window** that stays above other windows, listens, answers aloud, and can look at a shared screen when a question is asked.
 - Typed questions through `ultron ask` and `ultron chat`.
 
 **Not implemented**
@@ -104,6 +106,23 @@ To speak a question, install the optional speech model. The recording is turned 
 ```powershell
 uv pip install ".[voice]"
 ```
+
+---
+
+## The side window
+
+The command above also opens Jarvis in a narrow window at the right edge of the screen. Add `--side-only` to open it without the research screen.
+
+- **Talk to Jarvis** starts a spoken conversation. Jarvis answers after a short pause in speech, then listens again. **Stop** interrupts an answer.
+- **Show my screen** lets Jarvis see a window or the whole screen, chosen in the browser's own dialog. One still picture is taken each time a question is asked, and the last one is shown in the window.
+
+| Part | How it works |
+| --- | --- |
+| Hearing | `faster-whisper` when the optional speech model is installed, otherwise the browser's own speech model, only if it runs on the computer. |
+| Seeing | The text reader built into Windows turns the picture into words. The picture itself goes to the model only when few words are found, or when **Look at pictures and charts too** is ticked, because that is slower. |
+| Speaking | A voice installed on the computer, one sentence at a time. |
+
+Pictures, recordings and answers stay on the computer. Anything visible on a shared screen, including private messages, is read when a question is asked, so sharing one window is safer than sharing the whole screen. Jarvis can look and talk but cannot click or type.
 
 ---
 
