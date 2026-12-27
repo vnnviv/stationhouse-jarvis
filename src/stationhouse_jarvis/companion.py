@@ -285,7 +285,7 @@ class Companion:
         self.bar.patient()
         self.front: int | None = None  # the window they were in when they started typing
         self.scanning, self.address, self.scanned = threading.Lock(), "", None
-        self.pool = concurrent.futures.ThreadPoolExecutor(2)
+        self.pool = concurrent.futures.ThreadPoolExecutor(platform.AT_ONCE)
         self.tasks: dict = {}  # tasks already looked up, or on their way
         self.width = desktop.screen_width()
         desktop.click_through(self.overlay.process.pid)
@@ -1751,25 +1751,29 @@ class Companion:
     def _learn(self) -> None:
         """What's open on Stationhouse, kept ready so that a question about it needs no waiting."""
         read, self.trouble = [], ""
+
+        def board(project: tuple) -> dict | None:
+            try:
+                return {"id": project[0], **platform.board(project[0])}
+            except platform.StationhouseError:
+                return None
+
         try:
             parts = []
-            for p in platform.projects()["items"]:
-                try:
-                    b = {"id": p["id"], **platform.board(p["id"])}
-                    self.boards.append((p["title"], b))
-                except platform.StationhouseError:
+            read = [(p["id"], p["title"]) for p in platform.projects()["items"]]
+            for p, b in zip(read, self.pool.map(board, read)):  # side by side, and still in the site's order
+                if b is None:
                     continue
-                finally:
-                    read.append((p["id"], p["title"]))
+                self.boards.append((p[1], b))
                 show = lambda rows: "; ".join(t["title"] for t in rows[:6]) or "none"  # noqa: E731
-                parts.append(f"{p['title']}: open to anyone: {show(b['open'])}. The person's unfinished tasks: {show(b['mine'])}.")
+                parts.append(f"{p[1]}: open to anyone: {show(b['open'])}. The person's unfinished tasks: {show(b['mine'])}.")
                 self.notes = ("What is on Stationhouse today.\n" + "\n".join(parts))[:1800]
         except platform.StationhouseError as e:
             print(f"Stationhouse notes: {e}", file=sys.stderr)
             self.trouble = str(e)
         finally:
             self.learned.set()
-        threading.Thread(target=lambda: [self.library.read(*p) for p in read], daemon=True).start()
+        threading.Thread(target=self.library.read_all, args=(read,), daemon=True).start()
         mine = {t["title"] for _, b in self.boards for t in b["mine"]}
         for project, t in [(b["id"], t) for _, b in self.boards for t in b["open"] if t["title"] not in mine][:30]:
             self.tasks.setdefault((project, t["task"]), self.pool.submit(platform.full_task, project, t["task"]))

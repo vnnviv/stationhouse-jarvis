@@ -9,6 +9,7 @@ import math
 import re
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 from . import platform
 
@@ -109,11 +110,15 @@ class Library:
             except platform.StationhouseError:
                 continue  # some projects have no updates or findings
 
+    def read_all(self, projects: list) -> None:
+        """Read several (project, title) at the same time, because each one takes three requests."""
+        with ThreadPoolExecutor(platform.AT_ONCE) as pool:
+            list(pool.map(lambda p: self.read(*p), projects))
+
     def fill(self) -> None:
         """Read every project."""
         try:
-            for p in platform.projects()["items"]:
-                self.read(p["id"], p["title"])
+            self.read_all([(p["id"], p["title"]) for p in platform.projects()["items"]])
         except platform.StationhouseError as e:
             print(f"reading Stationhouse: {e}", file=sys.stderr)
 

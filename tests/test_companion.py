@@ -578,6 +578,25 @@ def test_the_open_task_is_read_from_stationhouse_once(monkeypatch):
     assert "Collect 200 rows." in model.sent[-1][-1]["content"]
 
 
+def test_projects_are_read_side_by_side_and_keep_their_order(monkeypatch):
+    c, _, _ = jarvis("ok.")
+    together = threading.Barrier(2, timeout=5)  # opens only when two are being read at the same time
+
+    def board(project):
+        if project in ("a", "b"):
+            together.wait()
+        if project == "c":
+            raise platform.StationhouseError("an older project")
+        return {"open": [], "mine": [], "review": []}
+    monkeypatch.setattr(platform, "projects", lambda: {"items": [{"id": i, "title": i.upper()} for i in "abcd"]})
+    monkeypatch.setattr(platform, "board", board)
+    read, done = [], threading.Event()
+    c.library.read = lambda project, title: (project in "ab" and together.wait(), read.append((project, title)), len(read) == 4 and done.set())
+    c._learn()
+    assert [b["id"] for _, b in c.boards] == ["a", "b", "d"] and c.notes.index("A:") < c.notes.index("B:") < c.notes.index("D:") and not c.trouble
+    assert done.wait(5) and sorted(read) == [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")]  # one without a board still has pages
+
+
 def test_a_task_number_in_two_projects_is_not_guessed(monkeypatch):
     c, _, model = jarvis("ok.")
     asked, c.boards = task_board(monkeypatch, 2)

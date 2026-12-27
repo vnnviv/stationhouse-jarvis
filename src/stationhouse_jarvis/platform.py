@@ -28,6 +28,7 @@ READ_COMMANDS = {
 PROJECT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 MAX_ITEMS = 12
 TIMEOUT_S = 45
+AT_ONCE = 4  # how many commands one part of Jarvis may run at the same time: most of each one is waiting for the site
 
 
 class StationhouseError(RuntimeError):
