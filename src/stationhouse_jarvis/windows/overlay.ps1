@@ -105,7 +105,37 @@ function Set-Mark($m) {
     $script:boxed = $true
     Set-Fade $box 1 220
 }
-function Clear-Mark { $script:boxed = $false; Set-Fade $box 0 220 }
+# Several labelled boxes at once. They appear one after another, so the eye can follow.
+$sheet = $box.Parent; $script:tagged = @()
+function Clear-Tags { foreach ($t in $script:tagged) { $sheet.Children.Remove($t) }; $script:tagged = @() }
+function Set-Marks($marks) {
+    $fresh = $script:tagged.Count -eq 0
+    Clear-Tags; $script:boxed = $false; Set-Fade $box 0 120
+    $brush = New-Object Windows.Media.BrushConverter; $wait = 0
+    foreach ($m in $marks) {
+        $b = New-Object Windows.Controls.Border
+        $b.CornerRadius = New-Object Windows.CornerRadius 10; $b.BorderThickness = New-Object Windows.Thickness 2.5
+        $b.BorderBrush = $brush.ConvertFromString('#3CD6B4'); $b.Background = $brush.ConvertFromString('#1A3CD6B4')
+        $b.Width = $m.w * $fullW + 16; $b.Height = $m.h * $fullH + 16
+        [Windows.Controls.Canvas]::SetLeft($b, $m.x * $fullW - 8); [Windows.Controls.Canvas]::SetTop($b, $m.y * $fullH - 8)
+        $t = New-Object Windows.Controls.TextBlock
+        $t.Text = $m.name; $t.FontSize = 13; $t.FontWeight = 'SemiBold'; $t.Foreground = $brush.ConvertFromString('#10201B')
+        $t.FontFamily = New-Object Windows.Media.FontFamily 'Segoe UI Variable Text, Segoe UI'
+        $tag = New-Object Windows.Controls.Border
+        $tag.Child = $t; $tag.CornerRadius = New-Object Windows.CornerRadius 9; $tag.Background = $brush.ConvertFromString('#3CD6B4')
+        $tag.Padding = New-Object Windows.Thickness 9, 2, 9, 3
+        # The tag sits to the right of its box, where it hides no words, or at the end inside it when there is no room.
+        $tag.Measure((New-Object Windows.Size 400, 60)); $right = $m.x * $fullW + $m.w * $fullW + 16
+        if ($right + $tag.DesiredSize.Width -gt $fullW - 8) { $right = $fullW - $tag.DesiredSize.Width - 8 }
+        [Windows.Controls.Canvas]::SetLeft($tag, $right); [Windows.Controls.Canvas]::SetTop($tag, ($m.y + $m.h / 2) * $fullH - $tag.DesiredSize.Height / 2)
+        foreach ($e in $b, $tag) {
+            [void]$sheet.Children.Add($e); $script:tagged += $e
+            if ($fresh) { $e.Opacity = 0; $a = New-Animation 0 1 260; $a.BeginTime = [TimeSpan]::FromMilliseconds($wait); $e.BeginAnimation($fadeP, $a) }
+        }
+        $wait += 220
+    }
+}
+function Clear-Mark { $script:boxed = $false; Set-Fade $box 0 220; Clear-Tags }
 
 $link = New-Object Net.Sockets.TcpClient '127.0.0.1', ([int]$env:JARVIS_PORT)
 $reader = New-Object IO.StreamReader $link.GetStream(), ([Text.Encoding]::UTF8)
@@ -127,11 +157,12 @@ $timer.Add_Tick({
             if ($null -ne $m.guiding) { Set-Guiding $m.guiding }
             if ($m.state) { Set-State $m.state $m.label }
             if ($null -ne $m.reply) { if ($m.reply) { $reply.Text = $m.reply; Set-Fade $bubble 1 150 } else { Set-Fade $bubble 0 } }
-            if ($m.mark) { Set-Mark $m.mark }
+            if ($m.mark) { Clear-Tags; Set-Mark $m.mark }
             if ($m.list) { Set-List $m.list }
             if ($m.unlist) { Set-Fade $card 0 }
             if ($m.font) { $reply.FontSize = $m.font; $reply.LineHeight = $m.font * 1.45 }
             if ($m.unmark) { Clear-Mark }
+            if ($m.marks) { Set-Marks $m.marks }
             if ($m.save) {  # for checking the drawing without photographing the person's screen
                 $r = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$fullW), ([int]$fullH), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
                 foreach ($l in $layers) { $v = New-Object Windows.Media.DrawingVisual; $d = $v.RenderOpen(); $b = New-Object Windows.Media.VisualBrush $l.Content; $b.Stretch = 'None'; $b.AlignmentX = 'Left'; $b.AlignmentY = 'Top'; $b.ViewboxUnits = 'Absolute'; $b.Viewbox = New-Object Windows.Rect 0, 0, $l.Width, $l.Height; $d.DrawRectangle($b, $null, (New-Object Windows.Rect $l.Left, $l.Top, $l.Width, $l.Height)); $d.Close(); $r.Render($v) }

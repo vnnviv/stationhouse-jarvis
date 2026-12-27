@@ -103,6 +103,8 @@ _DO_IT = re.compile(_POLITE + r"(?:go ahead and )?(?:start|claim|join|submit|pos
 _WRITE_IT = re.compile(_POLITE + r"(?:write|do|fill in|fill out|answer|finish|complete)\b.*\b(?:my|the|this) (?:\w+ )?(?:review|design|assessment|experiment|answers?|report|task)\b", re.I)
 _OPEN_TASKS = re.compile(r"\b(which|what|how many) (tasks|ones) (are|is) (open|available|free|unclaimed)\b|\b(show|list|tell) me (the |all the |all )?(open|available) tasks\b", re.I)
 _NEEDS = re.compile(r"\b(need|have|know|able|without)\b.*\b(cod(e|ing)|program(ming)?|a gpu)\b|\bhow (long|much time|many hours)\b.*\b(take|need|spend)\b", re.I)
+_CHECK = re.compile(r"\bcheck (this|the) (result|claim|page|finding|experiment|study|post)\b|\bcheck this\W*$|\bwhat'?s missing( here| from this| on this page)?\W*$|\b(can|should) (i|we) (trust|believe) (this|it|these)\b"
+                    r"|\bis (this|the) (result|finding|claim) (real|solid|fair|true|any good|convincing|believable)\b|\bspot the gaps\b", re.I)
 _LOST_HERE = re.compile(r"^\W*(jarvis\W+)?((i'?m|i am) (so |really |totally |completely |a bit )?(lost|confused|stuck)|what now|what do i do( next| now| here)?|i don'?t get (it|this))\W*$", re.I)
 _MORE = re.compile(r"\btell me (some )?more\b", re.I)
 _HOW_LONG = re.compile(r"\bhow (long|much time|many (hours|minutes))\b", re.I)
@@ -112,6 +114,9 @@ _UNFINISHED = re.compile(r"(\b(a|an|the|and|or|my)\W*|\b(and|but|so|because|or|t
 _TASK = re.compile(r"\b(?:task|number)\W{0,3}(\d{1,5})\b", re.I)
 _SUBJECT = re.compile(r"^\W*\[\d{1,3}\]\s*(?=(is|says|shows|means|tells|lists|explains|contains|confirms)\b)")
 _NOTES = re.compile(r"station ?house|task|project|work on|conspiracy|marin|neuron|research", re.I)
+
+
+EARLY = 6  # quiet pieces of 50 ms before a short command is acted on
 
 
 class Phrases:
@@ -195,6 +200,10 @@ def sentences(pieces, soon: bool = False):
         yield text.strip()
 
 
+def _list_of(names: list, word: str = "and") -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {word} {names[-1]}"
+
+
 def _tidy(sentence: str) -> str:
     """Take the line numbers out, with the words that only introduce them, such as 'at line [12]'."""
     marks = r"\[\d{1,3}\](?:(?:\s*,)?(?:\s*(?:and|or))?\s*\[\d{1,3}\])*(?:\s+(?:of|on)\s+(?:the|your)\s+screen)?"
@@ -273,7 +282,8 @@ class Companion:
         self.picks: list = []  # tasks it suggested: (project id, row)
         self.offered, self.which = False, 0  # whether it just offered to open one, and which
         self.aside = False  # answering a question in the middle of a guide
-        self.learned, self.typing = threading.Event(), threading.Lock()
+        self.learned, self.typing, self.guess = threading.Event(), threading.Lock(), threading.Lock()
+        self.many = False  # several labelled boxes are on the screen
         self.interrupt, self.barged = Interrupt(), False
         self.lines: list = []  # what the last look read
         self.marked: dict | None = None  # the box on the screen now
@@ -394,6 +404,8 @@ class Companion:
                     was = self.phrases.speaking
                     phrase = self.phrases.add(piece, level)
                     free = not self.busy.is_set()
+                    if free and self.phrases.quiet == EARLY and self.phrases.speaking:
+                        threading.Thread(target=self._early, args=(self.phrases.kept, len(self.phrases.kept)), daemon=True).start()
                     if self.phrases.speaking and not was and free:
                         self.show("listening", "Listening")
                         self.glance()
@@ -412,6 +424,36 @@ class Companion:
                     self.show("paused", "I can't hear you. Check the microphone")
                 failed = True
                 time.sleep(3)
+
+    def _early(self, kept: list, size: int) -> None:
+        """At the first small pause, read what was said so far. A short, clear command is done right away instead of after the full pause."""
+        import numpy as np
+
+        if self.walk or self.interview or not self.guess.acquire(blocking=False):
+            return
+        try:
+            text = self.jarvis.words(np.frombuffer(b"".join(kept[:size]), np.int16).astype(np.float32) / 32768).strip()
+            if not self._clear_command(text) or self.phrases.kept is not kept or not self.phrases.quiet or self.busy.is_set():
+                return  # not a command, or they went on talking
+            self.busy.set()
+            self.phrases.reset()
+            self.heard.put(text)
+        finally:
+            self.guess.release()
+
+    def _clear_command(self, text: str) -> bool:
+        if _UNFINISHED.search(text):
+            return False
+        if any(p.match(text) for p in (_SCROLL, _BACK_PAGE, _STOP)):
+            return True
+        if not (m := _WHERE.match(text)) or not self.early:
+            return False
+        try:
+            lines = self.early[1].queue[0][0]  # the look that began when they started to speak
+        except IndexError:
+            return False
+        want = guides._plain(m[1])
+        return any(guides._plain(line[0]) == want for line in lines)
 
     def steer(self, sound) -> None:
         """Someone kept talking while Jarvis was thinking: take the change in, and answer both together."""
@@ -519,6 +561,8 @@ class Companion:
             if _WRITE_IT.match(text):
                 self.say("That part has to be your own words. Tell me what you think so far, and I'll ask questions that help.", None)
                 return self.rest()
+        if not self.interview and _CHECK.search(text):
+            return self.check()
         lost = _LOST.search(text) and not re.search(r"/tasks/\d+", self.address)  # on a task's page they mean that task
         if (_SUGGEST.search(text) or lost) and not _START.search(text):
             return self.suggest(text)
@@ -746,6 +790,26 @@ class Companion:
         self.history += [{"role": "user", "content": text[:400] or "Suggest tasks for me."}, {"role": "assistant", "content": " ".join(said)[:600]}]
         self.offered, self.which = True, 0
         self.say("Want me to open the first one, or tell you more about it?" if len(self.picks) > 1 else "Want me to open it, or tell you more?", None)
+        self.rest()
+
+    def check(self) -> None:
+        """Point out, all at once, the parts a sound result needs, and name what is not in view. Found by their words, so nothing is made up."""
+        self.show("thinking", "Checking this result")
+        lines, _ = self.seen()
+        found = guides.parts_of_a_result(lines)
+        here, gaps = [n for n in guides.PARTS if n in found], [n for n in guides.PARTS if n not in found]
+        if len(here) < 2:
+            self.say("I don't see a result here. Open a finding or a pull request, scroll to its numbers, and ask me to check it again.", None)
+            return self.rest()
+        self.overlay.send(list={"title": "What a sound result shows", "items": [[f"{n}: {guides.PARTS[n][1]}", "done" if n in found else "todo"] for n in guides.PARTS]})
+        self.many, marks = True, [{**found[n], "name": n} for n in here]
+        self.say(f"I've marked {_list_of([guides.PARTS[n][0] for n in here])}.", None)
+        self.overlay.send(marks=marks)
+        if gaps and not self.stop.is_set():
+            self.say(f"I can't see {_list_of([guides.PARTS[n][0] for n in gaps], 'or')} in this part of the page. {guides.PARTS[gaps[0]][2]}", None)
+        elif not self.stop.is_set():
+            self.say("Every part is mentioned here. Now read them closely: would the result still hold with the limits it lists?", None)
+        self.overlay.send(marks=marks)
         self.rest()
 
     def _open(self) -> list:
@@ -1069,10 +1133,13 @@ class Companion:
     def _keep_box(self, turn: int, seconds: float) -> None:
         """Wait, and meanwhile keep the box on what it is about when the page scrolls or changes."""
         until, before, shot = time.monotonic() + seconds, None, self._path("box.bmp")
-        name = next((s[0] for s in self.lines if self.marked and s[1:5] == [self.marked[k] for k in "xywh"]), None)
+        many, self.many = self.many, False
+        if many:
+            until += 20  # several boxes take longer to read
+        name = "" if many else next((s[0] for s in self.lines if self.marked and s[1:5] == [self.marked[k] for k in "xywh"]), None)
         while (left := until - time.monotonic()) > 0:
             time.sleep(min(left, 0.6))
-            if not name or turn != self.turn or self.busy.is_set() or self.walk or self.interview or self.phrases.speaking:
+            if name is None or turn != self.turn or self.busy.is_set() or self.walk or self.interview or self.phrases.speaking:
                 continue
             try:
                 self.desktop.photograph(shot)
@@ -1080,6 +1147,8 @@ class Companion:
                 moved = changed and before is not None
                 before = now
                 if moved:
+                    if many:
+                        return self.overlay.send(unmark=True)
                     box = guides.locate(self._read(shot), (name,))
                     if turn == self.turn and not self.busy.is_set():
                         self.overlay.send(**({"mark": box} if box else {"unmark": True}))
@@ -1196,12 +1265,20 @@ class Companion:
     def say_all(self, parts) -> None:
         """Say each part, and prepare the next one meanwhile, so there is no gap between sentences."""
         ready: queue.Queue = queue.Queue(maxsize=1)
+        said, shown = [0], []  # how many parts have been said, and which were shown ahead of their sound
+
+        def show(words, box):
+            self.marked = box
+            self.overlay.send(state="talking", label=self._label(), reply=words, **({"mark": box} if box else {"unmark": True}))
 
         def prepare():
             try:
                 for n, (words, box) in enumerate(parts):
                     if self.stop.is_set():
                         break
+                    if said[0] == n:  # nothing is being said, so the words need not wait for the voice
+                        shown.append(n)
+                        show(words, box)
                     ready.put((words, box, *self._voice(words, self._path(f"voice{n % 3}.wav"))))
             except Exception as e:  # handed to the thread that is waiting
                 ready.put(e)
@@ -1216,14 +1293,15 @@ class Companion:
                 if self.stop.is_set():
                     continue  # let the other thread finish
                 words, box, path, seconds = item
-                self.marked = box
                 if aloud:
                     self.deaf_until = float("inf")
-                self.overlay.send(state="talking", label=self._label(), reply=words, **({"mark": box} if box else {"unmark": True}))
+                if said[0] not in shown:
+                    show(words, box)
                 if path:
                     self.desktop.play(path, seconds, self.stop)
                 else:
                     self.stop.wait(seconds)
+                said[0] += 1
         finally:
             if aloud:
                 self.deaf_until = 0.0 if self.barged else time.monotonic() + 0.25

@@ -13,7 +13,6 @@ How do I join a project?
 Who is working on this?
 What does LoRA mean?
 Can you help me understand this chart?
-Is this result real?
 What happens if I press this?
 I don't understand this part
 Do you think this is a good experiment?
@@ -154,3 +153,10 @@ Hey
 # today
 What's open on Stationhouse?
 Where was I?
+
+# check
+Is this result real?
+Check this result
+Can you check this claim for me?
+What's missing here?
+Can I trust this?

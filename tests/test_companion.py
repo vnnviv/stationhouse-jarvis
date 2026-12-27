@@ -638,6 +638,7 @@ def test_everyday_words_go_to_the_right_place(monkeypatch, route, say):
     monkeypatch.setattr(c, "begin_walk", lambda: went.append("walk"))
     monkeypatch.setattr(c, "begin", lambda i: went.append("design" if "design" in i.title.lower() else "review"))
     monkeypatch.setattr(c, "today", lambda: went.append("today"))
+    monkeypatch.setattr(c, "check", lambda: went.append("check"))
     c.boards = [("Marin", MARIN)]
     monkeypatch.setattr(c, "welcome", lambda again=False: went.append("help"))
     c.hear(say)
@@ -708,3 +709,41 @@ def test_a_long_first_sentence_starts_early():
 
 def test_a_cut_off_question_waits_even_with_a_question_mark():
     assert companion._UNFINISHED.search("Can you explain what a?") and not companion._UNFINISHED.search("What is this for?")
+
+
+RESULT = [[t, .1, .1 + i * .05, .4, .02] for i, t in enumerate([
+    "Results", "Every claim needs a control and a baseline", "We found the neuron rises for honest answers", "Random neurons (control): 65%",
+    "n = 200 prompts", "Limits: one model, one seed"])]
+
+
+def test_checking_a_result_marks_its_parts_and_names_the_gap():
+    c, desk, model = jarvis("nothing")
+    c.look = lambda: (RESULT, None)
+    c.hear("Check this result")
+    marks = [m["marks"] for m in desk.shown if m.get("marks")][-1]
+    assert [m["name"] for m in marks] == ["Claim", "Control", "Size", "Limits"] and marks[0]["y"] == pytest.approx(.2)
+    assert "I can't see a baseline in this part of the page." in said(desk)[-1] and not model.sent
+
+
+def test_a_page_without_a_result_is_not_checked():
+    assert guides.parts_of_a_result(RESULT[:2]) == {}
+
+
+def test_the_words_come_before_the_voice():
+    c, desk, _ = jarvis("ok.")
+    c.settings["aloud"] = True
+    seen = []
+    c._voice = lambda words, path: (seen.append(said(desk)[-1:]), (None, 0))[1]
+    c.say("Right here.", None)
+    assert seen == [["Right here."]] and said(desk).count("Right here.") == 1
+
+
+def test_only_a_whole_command_is_done_early():
+    import queue
+    c, _, _ = jarvis("ok.")
+    box = queue.Queue()
+    box.put(([["Tasks", .1, .1, .1, .02]], None))
+    c.early = (0, box)
+    for text, now in (("Scroll down.", True), ("Stop.", True), ("Where is Tasks?", True), ("Where is the", False), ("Where is Overview?", False),
+                      ("What does a control mean?", False), ("Open Tasks", False)):
+        assert c._clear_command(text) is now, text

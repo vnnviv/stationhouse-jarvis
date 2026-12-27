@@ -152,3 +152,34 @@ def locate(lines: list, names: tuple) -> dict | None:
                 if fits(_plain(line[0])):
                     return dict(zip("xywh", line[1:5]))
     return None
+
+
+# What to look for in a result: (how to say it, what it is, the question to ask when it isn't there, the words that show it).
+PARTS = {
+    "Claim": ("the claim", "what they say they found", "What exactly is being claimed?",
+              r"\b(we (find|found|show|claim)|claims?|result|finding|conclu\w+|suggests?|improve[sd]?|increase[sd]?|caus(e|es|ed))\b"),
+    "Control": ("a control", "the same test without the key part", "Ask what happened when the key part was left out.",
+                r"\bcontrols?\b|\bplacebo\b|\brandom (neurons?|features?|directions?|prompts?)\b|\bshuffled\b"),
+    "Baseline": ("a baseline", "the ordinary score to compare with", "Ask what the ordinary score is without any change.",
+                 r"\bbaselines?\b|\b(neuron|steering|feature) (is )?off\b|\bunmodified\b|\bwithout (steering|the neuron|any change)\b"),
+    "Size": ("how much was tested", "how many tries or examples", "Ask how many examples were tested.",
+             r"\bn\s*=\s*\d|\b\d[\d,]*\s+(\w+\s+)?(prompts|samples|examples|runs|seeds|trials|tries|sentences|questions|participants)\b"),
+    "Limits": ("the limits", "what the result does not show", "Ask what this result does not show.",
+               r"\blimits?\b|\blimitations?\b|\bcaveats?\b|\bonly tested\b|\bone (model|seed)\b|\bmay not (hold|generali[sz]e)\b"),
+}
+_ADVICE = re.compile(r"\b(every|needs?|must|should|require[sd]?|please|how to|remember)\b", re.I)  # advice about controls is not a control
+
+
+def parts_of_a_result(lines: list) -> dict:
+    """Which parts of a sound result are on the screen, and where. A menu word such as 'Results' doesn't count, and no line counts twice."""
+    found, used = {}, set()
+    for name in ("Size", "Limits", "Control", "Baseline", "Claim"):  # the most telling words first
+        for i, line in enumerate(lines):
+            text = line[0]
+            if i in used or _ADVICE.search(text) or (len(text.split()) < 4 and not re.search(r"\d", text)):
+                continue
+            if re.search(PARTS[name][3], text, re.I):
+                found[name] = dict(zip("xywh", line[1:5]))
+                used.add(i)
+                break
+    return found
