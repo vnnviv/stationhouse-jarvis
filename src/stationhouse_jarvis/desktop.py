@@ -60,6 +60,10 @@ class Helper:
             raise OSError(answer["error"])
         return answer
 
+    def patient(self) -> None:
+        """Wait as long as it takes for an answer: someone may be typing it."""
+        self._conn.settimeout(None)
+
     def close(self) -> None:
         self._conn.close()
         self.process.terminate()
@@ -139,6 +143,11 @@ def front_window() -> tuple | None:
         return r.left / w, r.top / h, r.right / w, r.bottom / h
     finally:
         user.SetThreadDpiAwarenessContext(before)
+
+
+def let_front(pid: int) -> None:
+    """Allow one of Jarvis's own helpers to come to the front, so that typing goes to it."""
+    ctypes.WinDLL("user32").AllowSetForegroundWindow(pid)
 
 
 def photograph(path: str) -> None:
@@ -257,8 +266,10 @@ def app_name(key: str) -> str:
     return "Python" if re.match(r"pythonw?\d*$", name, re.I) else name[:1].upper() + name[1:]
 
 
-def pause_key(pressed, chosen) -> None:
-    """Call `pressed` whenever the pause key is typed in any app. `chosen` first gets its name, or None if none is free. Blocks."""
+def pause_key(pressed, chosen, type_pressed=None) -> None:
+    """Call `pressed` whenever the pause key is typed in any app, and `type_pressed` for Ctrl+Shift+Enter.
+
+    `chosen` first gets its name, or None if none is free. Blocks."""
     from ctypes import wintypes
 
     user = ctypes.WinDLL("user32")
@@ -268,10 +279,12 @@ def pause_key(pressed, chosen) -> None:
     chosen(key and f"Ctrl+Shift+{key}")
     if key is None:
         return
+    if type_pressed and not user.RegisterHotKey(None, 2, 0x0002 | 0x0004 | 0x4000, 0x0D):
+        print("Ctrl+Shift+Enter is taken by another app, so typing is off", file=sys.stderr)
     message = wintypes.MSG()
     while user.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
         if message.message == 0x0312:
-            pressed()
+            (type_pressed if message.wParam == 2 else pressed)()
 
 
 def escape_twice(pressed, wanted) -> None:

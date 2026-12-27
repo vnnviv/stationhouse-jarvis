@@ -62,6 +62,9 @@ class Desk:
             def __init__(self, script):
                 pass
 
+            def patient(self):
+                pass
+
             def send(self, **m):
                 desk.shown.append(m)
 
@@ -69,6 +72,8 @@ class Desk:
                 desk.asked.append(m.get("do"))
                 if m.get("do") == "read":
                     return {"lines": [*desk.lines, ["word " * 30, 0, .5, 1, 1]] if desk.much else desk.lines}
+                if m.get("do") == "type":
+                    return {"text": desk.typed}
                 if "window" in m:
                     return {"controls": desk.buttons, "address": desk.address}
                 if m.get("do") == "speak":
@@ -79,10 +84,13 @@ class Desk:
                     Path(m["to"]).write_bytes(b"jpg")
                 return {"ok": True}
         self.Helper, self.much, self.lines = Helper, True, LINES
-        self.buttons, self.address = [], ""
+        self.buttons, self.address, self.typed = [], "", ""
 
     def click_through(self, pid):
         return 6
+
+    def let_front(self, pid):
+        pass
 
     def front_handle(self):
         return 7
@@ -212,10 +220,12 @@ def test_app_names():
 
 
 def test_scripts_never_send_or_click():
-    text = " ".join((Path(desktop.__file__).parent / "windows" / f).read_text() for f in ("overlay.ps1", "worker.ps1", "controls.ps1"))
+    text = " ".join((Path(desktop.__file__).parent / "windows" / f).read_text() for f in ("overlay.ps1", "worker.ps1", "controls.ps1", "type.ps1"))
     assert not re.search(r"SendKeys|mouse_event|Invoke-WebRequest|WebClient|https://", text)
     controls = (Path(desktop.__file__).parent / "windows" / "controls.ps1").read_text()
-    assert not re.search(r"InvokePattern|SetValue|SetFocus|TogglePattern", controls)
+    assert not re.search(r"SetValue|SetFocus|TogglePattern|ExpandCollapse", controls)
+    assert controls.count("$p.Invoke()") == 2 and controls.count("-not (Test-Site $root)") == 2  # a link or Back, on Stationhouse only
+    assert "$T::Hyperlink, $T::TabItem | ForEach" in controls
 
 
 MENU = words("Overview|Activity|Tasks|Posts|Polls|Results")
@@ -296,7 +306,7 @@ def test_suggestions_start_with_the_person_and_not_a_script(monkeypatch, home, a
     c, desk, model = jarvis("You would collect prompts, which uses your writing.")
     ready(c, monkeypatch)
     c.hear(ask)
-    assert not model.sent and c.walk is None and said(desk)[-1].startswith("Sure. What are you interested in")
+    assert not model.sent and c.walk is None and "What are you interested in" in said(desk)[-1]
     c.hear("I like writing and I have two hours")
     sent = model.sent[0][-1]["content"]
     assert "<person>I like writing and I have two hours</person>" in sent and "[2] Curate prompts" in sent and "My task" not in sent
@@ -308,7 +318,7 @@ def test_suggestions_start_with_the_person_and_not_a_script(monkeypatch, home, a
     c.hear("yes please")
     assert home == ["https://stationhouse.ai/marin/tasks/2"] and c.walk is None
     c.hear(ask)  # it remembers, so it doesn't ask twice
-    assert len(model.sent) == 5 and companion.Companion(model, "g", desk, HOME[0]).about == "I like writing and I have two hours"
+    assert len(model.sent) == 4 and companion.Companion(model, "g", desk, HOME[0]).about == "I like writing and I have two hours"
 
 
 def test_a_claim_the_task_does_not_make_is_dropped(monkeypatch):
@@ -322,7 +332,7 @@ def test_a_claim_the_task_does_not_make_is_dropped(monkeypatch):
 def test_being_lost_leads_to_a_question_and_on_a_task_page_to_an_answer():
     c, desk, model = jarvis("Start by reading it.")
     c.hear("I'm confused, where should I begin?")
-    assert said(desk)[-1].startswith("Sure. What are you interested in") and not c.about
+    assert "What are you interested in" in said(desk)[-1] and not c.about
     c.asking, c.address = False, "https://stationhouse.ai/marin/tasks/2"
     c.hear("Where should I start?")
     assert said(desk)[-1] == "Start by reading it."
@@ -540,7 +550,136 @@ def test_it_never_listens_without_a_pause_key():
     model.warm = lambda: None
     c._learn = lambda: None
     c.listen = lambda: pytest.fail("listened")
-    desk.pause_key = lambda pressed, chosen: chosen(None)
+    desk.pause_key = lambda pressed, chosen, typed: chosen(None)
     desk.escape_twice = lambda *a: None
     c.run()
     assert desk.shown[-1]["state"] == "paused"
+
+
+def test_talking_over_it_is_noticed_but_its_own_voice_is_not():
+    own = [.02, .04, .03, .05, .01] * 40
+    i = companion.Interrupt()
+    assert not any(i.add(b"x", v) for v in own)
+    assert any(i.add(b"x", v) for v in [.25] * 6) and len(i.recent) == 10
+    quiet = companion.Interrupt()  # a laptop that filters out its own speakers
+    assert not any(quiet.add(b"x", v) for v in [.001] * 100 + [.3, .3])  # a click
+    assert any(quiet.add(b"x", v) for v in [.05] * 6)
+
+
+def moves(c, desk, answer=None):
+    done = []
+    look = c.controls.ask
+
+    def ask(**m):
+        if "do" not in m:
+            return look(**m)
+        done.append({k: v for k, v in m.items() if k != "window"})
+        return answer or {"ok": True, "moved": True}
+    c.controls.ask = ask
+    return done
+
+
+@pytest.mark.parametrize("say,to", [("Scroll down.", "down"), ("can you scroll down a bit", "down"), ("Scroll up please", "up"), ("scroll", "down"),
+                                    ("go to the top", None), ("scroll to the bottom", "bottom"), ("scroll all the way up", "up"), ("keep scrolling", "down"),
+                                    ("page down", "down")])
+def test_scrolling_is_quick_and_silent(say, to):
+    c, desk, model = jarvis("no.")
+    done = moves(c, desk)
+    c.hear(say)
+    if to:
+        assert done == [{"do": "scroll", "to": to}] and not desk.played and not model.sent
+        assert desk.shown[-1]["label"].startswith("Scrolled")
+
+
+def test_opening_a_page_uses_the_link_on_the_screen_then_the_project(home):
+    c, desk, model = jarvis("no.")
+    done = moves(c, desk)
+    c.boards = [("Marin Neuron Hunt", {"id": "marin", "open": [], "mine": [], "review": []})]
+    desk.lines = [MENU]
+    c.hear("open the Tasks tab")
+    assert done == [{"do": "open", "name": "Tasks"}] and desk.shown[-1]["label"] == "Opened Tasks" and not home
+    c.hear("Go to Marin neuron hunt")
+    c.hear("open Stationhouse")
+    assert home == ["https://stationhouse.ai/marin/tasks", guides.SITE] and not model.sent
+    c.hear("go back")
+    assert done[-1] == {"do": "back"}
+
+
+@pytest.mark.parametrize("say", ["click start my own", "Open claim this task", "click on submit review", "press"])
+def test_buttons_that_change_something_are_never_pressed(say):
+    c, desk, _ = jarvis("no.")
+    done = moves(c, desk)
+    c.hear(say)
+    assert not done
+
+
+def test_the_box_moves_with_the_page_and_goes_when_its_words_do(monkeypatch):
+    c, desk, _ = jarvis("ok.")
+    c.lines, c.marked = [list(x) for x in LINES], dict(zip("xywh", LINES[1][1:]))
+    seen = iter([(True, b""), (True, b""), (True, b""), (True, b"")])
+    desk.screen_changed = lambda p, b: next(seen, (False, b""))
+    monkeypatch.setattr(companion.time, "sleep", lambda s: threading.Event().wait(.02))
+    pages = iter([[["Start my own", .7, .2, .1, .03]], [["Other", .1, .1, .1, .03]]])
+    c._read = lambda shot: next(pages)
+    c._keep_box(0, .3)
+    assert [m for m in desk.shown if "mark" in m or "unmark" in m][-2:] == [{"mark": {"x": .7, "y": .2, "w": .1, "h": .03}}, {"unmark": True}]
+
+
+ROUTES = [(part.split("\n")[0], s) for part in Path(__file__).with_name("everyday_words.txt").read_text().strip()[2:].split("\n\n# ")
+          for s in part.split("\n")[1:]]
+
+
+@pytest.mark.parametrize("route,say", ROUTES)
+def test_everyday_words_go_to_the_right_place(monkeypatch, route, say):
+    c, _, _ = jarvis("ok.")
+    went = []
+    monkeypatch.setattr(c, "answer", lambda t: went.append("answer"))
+    monkeypatch.setattr(c, "suggest", lambda t: went.append("suggest"))
+    monkeypatch.setattr(c, "begin_walk", lambda: went.append("walk"))
+    monkeypatch.setattr(c, "begin", lambda i: went.append("design" if "design" in i.title.lower() else "review"))
+    monkeypatch.setattr(c, "today", lambda: went.append("today"))
+    c.boards = [("Marin", MARIN)]
+    monkeypatch.setattr(c, "welcome", lambda again=False: went.append("help"))
+    c.hear(say)
+    assert went == [route]
+
+
+def test_typing_works_with_the_microphone_off():
+    c, desk, model = jarvis("ok.")
+    c.paused, desk.typed = True, "What is a control?"
+    c._typed()
+    assert c.heard.get_nowait() == "What is a control?" and c.busy.is_set() and c.front == 7
+    c.busy.clear()
+    desk.typed = ""  # Esc
+    c._typed()
+    assert c.heard.empty() and not c.busy.is_set() and c.front is None
+
+
+@pytest.mark.parametrize("say,start", [("Can you claim the first task for me?", "That one is yours"), ("Please submit my review for me", "That one is yours"),
+                                       ("Can you write my review for me?", "That part has to be"), ("Do my experiment design", "That part has to be")])
+def test_what_only_they_may_do_gets_a_clear_answer(say, start):
+    c, desk, model = jarvis("SKIP")
+    c.hear(say)
+    assert said(desk)[-1].startswith(start) and not model.sent
+
+
+def test_a_length_of_time_nobody_gave_is_left_out():
+    c, desk, _ = jarvis("It is a reading task. It usually takes a few hours.")
+    c.hear("What does this ask for?")
+    assert said(desk) == ["It is a reading task."]
+
+
+def test_spoken_line_numbers_are_left_out():
+    assert companion.aim("You can see these on lines two, three, and four of the screen.", [])[0] == "You can see these."
+
+
+@pytest.mark.parametrize("raw,words", [("You claim the task at [4] to join.", "You claim the task here to join."), ("The results are shown through [2].", "The results are shown here."),
+                                       ("[2] and [3] show that it helps.", "These show that it helps.")])
+def test_places_in_a_sentence_stay_readable(raw, words):
+    assert companion.aim(raw, [])[0] == words
+
+
+def test_guesses_about_code_and_time_need_words_on_the_page():
+    c, desk, model = jarvis("No, you never need to code.")
+    c.hear("Do I need to code for this?")
+    assert said(desk)[-1].startswith("I can't see that on this page") and not model.sent
