@@ -109,6 +109,7 @@ _RESEARCH = re.compile(r"^\W*(?:(?:hey |ok(?:ay)? )?jarvis\W+)?(?:(?:can|could|w
                        r"(?:(?:do (?:some |a bit of )?research|research|look into|investigate)(?: (?:on|into|about))?|start (?:a |some )?(?:new )?research(?: session)?(?: (?:on|into|about))?|"
                        r"i have a (?:new )?research question|(?:my|the) research question is)\b\W*(?P<q>.*)$", re.I | re.S)
 _NOT_YET = re.compile(r"\b(don'?t know|no idea|not sure|skip|nothing|pass|next)\b", re.I)
+_SETUP = re.compile(r"\b(set ?up|get|download|install|finish) (your|jarvis'?s?) (own )?(ai|a\.i\.|model|brain)\b", re.I)
 _NO = re.compile(r"^\W*(no|nope|nah|don'?t|do not|leave it|not now|discard)\b", re.I)
 _ONLY = re.compile(r"\b(only|just) stationhouse\b|\bstationhouse only\b", re.I)
 _SAVE = re.compile(r"^\W*(?:jarvis\W+)?(?:please |can you |could you )?save (it|this|that|my \w+|the \w+|them|everything)( please)?\W*$", re.I)
@@ -303,6 +304,7 @@ class Companion:
         self.mic_stop = threading.Event()
         self.key: str | None = None
         self.hands = hands.Hands(self)
+        self.brain = getattr(jarvis, "brain", None)
         self.session = getattr(jarvis, "research", None)  # shared with the page
         self.library = self.session.shelf if self.session else library.Library()
         self.waiting = ""  # what the next words answer: a question, the web, or saving
@@ -357,7 +359,59 @@ class Companion:
             return f"Showing you around \u00b7 step {max(self.walk.at, 0) + 1} of {len(self.walk.steps)} \u00b7 say stop to leave"
         if self.interview:
             return f"{self.interview.title} \u00b7 step {self.interview.at + 1} of {len(self.interview.stages)}"
+        if self.brain and self.brain.doing:
+            return f"{self.brain.doing} \u00b7 {int(self.brain.part * 100)}%"
         return ""
+
+    # ---- its own AI
+    def settle_in(self, asked: bool = False) -> None:
+        """Get Jarvis's own AI if this computer has none. The download starts only when they press the button on the card."""
+        if not self.brain or self.jarvis.online.talking and not asked:
+            return
+        if self.brain.doing:
+            return self.say(f"I'm already on it. {self.brain.doing}, {int(self.brain.part * 100)} percent done.", None)
+        if self.brain.has_model():
+            return self.say("My AI is already set up.", None) if asked else None
+        if not self.brain.can():
+            return self.say("I can't set up my AI on this computer by myself. Install Ollama, then start me again.", None) if asked else None
+        if self.settings.get("no_ai") and not asked:  # they said not now, and the page and "set up your AI" are still there
+            return
+        self.say("To answer you, I need my own AI on this computer. The card says what I would download.", None)
+        yes = self.hands.card("Set up Jarvis's own AI?",
+                              "This downloads about 3.4 GB, once. It can take a while, and you can keep using your computer.\n\n"
+                              "The AI is Qwen 3.5, an open model, and it runs in Ollama, an open engine. Both stay on this computer, and so does what you say to Jarvis.\n\n"
+                              "It needs about 5.5 GB of free memory whenever it runs.",
+                              "Download", stops=False)
+        self.settings["no_ai"] = not yes
+        self._save("settings.json", self.settings)
+        if not yes:
+            return self.say("Okay. Say, set up your AI, whenever you want it. I can still show you tasks and point at things.", None)
+        threading.Thread(target=self._set_up, daemon=True).start()
+
+    def _set_up(self) -> None:
+        got: list = []
+        job = threading.Thread(target=lambda: got.append(self.brain.get()), daemon=True)
+        job.start()
+        shown = None
+        while job.is_alive():
+            if not self.busy.is_set() and not self.paused and (now := self._label()) != shown:
+                shown = now
+                self.rest()
+            job.join(1)
+        if got == [True]:
+            self.jarvis.wake_model()
+        while self.busy.is_set() or self.phrases.speaking or self.typing.locked():  # don't talk over them, or over an answer
+            time.sleep(0.2)
+        self.busy.set()
+        self.stop.clear()
+        try:
+            self._ready(got == [True])
+        finally:
+            self.busy.clear()
+
+    def _ready(self, done: bool) -> None:
+        self.say("My AI is ready. What would you like to know?" if done else f"I couldn't finish setting up my AI. {self.brain.trouble} Say, set up your AI, to try again.", None)
+        self.rest()
 
     def rest(self) -> None:
         if self.paused:
@@ -527,9 +581,15 @@ class Companion:
         threading.Thread(target=self.listen, daemon=True).start()
         self.jarvis.listening = True
         self.welcome()
+        if not self.busy.is_set():  # otherwise they are talking already, and an answer that needs the AI says how to get it
+            self.busy.set()
+            try:
+                self.settle_in()
+            finally:
+                self.busy.clear()
         threading.Thread(target=self._watch, daemon=True).start()
         if not self.phrases.speaking:
-            self.show("ready", f"Just talk to me. {self.key} pauses")
+            self.show("ready", self._label() or f"Just talk to me. {self.key} pauses")
         threading.Thread(target=self.desktop.escape_twice, args=(self.cut, lambda: self.busy.is_set() or self.walk or self.interview),
                          daemon=True).start()
         while True:
@@ -601,6 +661,9 @@ class Companion:
             return self.finish()
         if _STOP.match(text) and not (self.researching and _DONE.match(text) and not re.match(r"\W*(jarvis\W+)?stop\W*$", text, re.I)):
             self.waiting = ""
+            return self.rest()
+        if self.brain and _SETUP.search(text) and len(text.split()) < 12 and not self.interview:
+            self.settle_in(asked=True)
             return self.rest()
         asked, self.asking = self.asking, False
         if self._setting(text):

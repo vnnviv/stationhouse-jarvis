@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from stationhouse_jarvis import app, platform
+from stationhouse_jarvis import app, brain, platform
 
 
 @pytest.fixture
@@ -143,8 +143,8 @@ def test_a_private_ollama_that_is_already_running_is_reused(monkeypatch):
     import contextlib
 
     monkeypatch.setattr(app.urllib.request, "urlopen", lambda *a, **k: contextlib.nullcontext())
-    monkeypatch.setattr(app.subprocess, "Popen", lambda *a, **k: pytest.fail("started a second one"))
-    assert app.on_graphics() == "http://127.0.0.1:11435"
+    monkeypatch.setattr(brain.subprocess, "Popen", lambda *a, **k: pytest.fail("started a second one"))
+    assert brain.start(True) == "http://127.0.0.1:11435"
 
 
 def test_a_private_ollama_keeps_no_copies_of_old_prompts(monkeypatch):
@@ -158,7 +158,7 @@ def test_a_private_ollama_keeps_no_copies_of_old_prompts(monkeypatch):
             raise OSError
         return contextlib.nullcontext()
     monkeypatch.setattr(app.urllib.request, "urlopen", urlopen)
-    monkeypatch.setattr(app.shutil, "which", lambda name: __file__)
-    monkeypatch.setattr(app.atexit, "register", lambda *a, **k: None)
-    monkeypatch.setattr(app.subprocess, "Popen", lambda *a, env, **k: begun.append(env) or type("P", (), {"pid": 1, "terminate": lambda s: None})())
-    assert app.on_graphics() and begun[0]["LLAMA_ARG_CACHE_RAM"] == "0"
+    monkeypatch.setattr(brain.shutil, "which", lambda name: __file__)
+    monkeypatch.setattr(brain.atexit, "register", lambda *a, **k: None)
+    monkeypatch.setattr(brain.subprocess, "Popen", lambda *a, env, **k: begun.append(env) or type("P", (), {"pid": 1, "terminate": lambda s: None})())
+    assert brain.start() and "OLLAMA_IGPU_ENABLE" not in begun[0] and begun[0]["LLAMA_ARG_CACHE_RAM"] == "0"

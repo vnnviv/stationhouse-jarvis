@@ -6,17 +6,13 @@ local model is used only when the person asks Jarvis something. Everything is se
 from __future__ import annotations
 
 import argparse
-import atexit
 import importlib.util
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
 import tempfile
 import threading
-import time
 import urllib.error
 import urllib.request
 import webbrowser
@@ -24,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlparse
 
-from . import online, platform, research, web_sources
+from . import brain, online, platform, research, web_sources
 from .voice import Voice
 
 STAGES = ("Claim", "Unit and metric", "Controls", "Data", "Noise", "Readout")
@@ -47,21 +43,20 @@ class Jarvis:
         self.model, self.ollama, self.whisper_name = model, ollama.rstrip("/"), whisper
         self._whisper, self._lock = None, threading.Lock()
         self.voice = Voice()
-        self.graphics = False  # whether the private Ollama is ours to start again
+        self.graphics = False  # whether the engine may use a built-in graphics chip
+        self.own = False  # whether the engine is Jarvis's own, to start again when it stops
+        self.brain = brain.Brain(self)
         self.listening = False  # the screen companion is hearing them, so the page needs no microphone
         self.online = online.Online()
         self.research = research.Session(online.Thinker(self, self.online))
 
     def status(self) -> dict:
-        try:
-            with urllib.request.urlopen(self.ollama + "/api/tags", timeout=2) as r:
-                names = [m.get("name") for m in json.load(r).get("models", [])]
-            model = "missing" if self.model not in names else "ready" if self._short() is None else "short"
-        except (OSError, ValueError):
-            model = "off"
+        there = self.brain.has_model()
+        model = "off" if there is None else "missing" if not there else "ready" if self._short() is None else "short"
         if self.online.talking:  # nothing on this computer is needed to answer
             model = "ready"
-        return {"model": model, "name": self.model, "voice": bool(importlib.util.find_spec("faster_whisper")), "listening": self.listening, "online": self.online.state()}
+        return {"model": model, "name": self.model, "voice": bool(importlib.util.find_spec("faster_whisper")), "listening": self.listening, "online": self.online.state(),
+                "setup": {"can": model in ("missing", "off") and self.brain.can(), **self.brain.state()}}
 
     def ask(self, question: str, page: str):
         """Yield the answer piece by piece."""
@@ -129,6 +124,9 @@ class Jarvis:
             print(f"the natural voice isn't available: {type(e).__name__}: {e}", file=sys.stderr)
         if self.online.on:  # leave the memory free until someone asks something that needs this computer's model
             return
+        self.wake_model()
+
+    def wake_model(self) -> None:
         try:
             for _ in self._chat([{"role": "user", "content": "hi"}], 1):
                 pass
@@ -171,6 +169,14 @@ class Jarvis:
             return
         raise platform.LowMemory(f"Your computer has {left:.1f} GB of memory free and I need about {ROOM}. Close something big, such as a game or a lot of browser tabs, then ask me again." + ("" if self.online.on else " For research you can also turn on the online model."))
 
+    def _without(self) -> str:
+        """What to say when there is no model to ask."""
+        if self.brain.doing:
+            return f"I'm still setting up my AI. {self.brain.doing}, {int(self.brain.part * 100)} percent done."
+        if self.brain.can():
+            return "My AI isn't set up on this computer yet. Say, set up your AI, or press the button on the research page."
+        return f"The model {self.model} isn't answering. Check that Ollama is running and has it."
+
     def _chat(self, messages: list, limit: int, form: dict | None = None):
         body = {"model": self.model, "stream": True, "think": False, "keep_alive": "30m",
                 "options": {"num_ctx": CONTEXT, "num_predict": limit, **({"temperature": 0} if form else {})}, "messages": messages}
@@ -181,11 +187,10 @@ class Jarvis:
         try:
             answer = urllib.request.urlopen(req, timeout=600)
         except urllib.error.HTTPError as e:
-            raise platform.ModelProblem(f"The model {self.model} isn't installed on this computer yet. The first page of the guide says how to get it." if e.code == 404 else
-                                        f"The model on this computer had a problem (error {e.code}). Try again in a moment.") from None
+            raise platform.ModelProblem(self._without() if e.code == 404 else f"The model on this computer had a problem (error {e.code}). Try again in a moment.") from None
         except OSError:
-            if not self.graphics or not on_graphics():  # it can be closed by Windows when memory runs out
-                raise platform.ModelProblem("The model on this computer isn't running. Start Ollama, or close me and start me again.") from None
+            if not self.own or not brain.start(self.graphics):  # it can be closed by Windows when memory runs out
+                raise platform.ModelProblem(self._without()) from None
             print("the model had stopped, so it was started again", file=sys.stderr)
             answer = urllib.request.urlopen(req, timeout=600)
         with answer as r:
@@ -321,6 +326,9 @@ def handler(jarvis: Jarvis, port: int):
                 return self._reply(lambda: in_session(jarvis.research, json.loads(body)))
             if self.path == "/api/online":
                 return self._reply(lambda: (lambda d: jarvis.online.turn(d["on"] is True, str(d.get("key") or ""), d.get("forget") is True, d.get("talk")))(json.loads(body)))
+            if self.path == "/api/setup":  # pressed on the page, next to the size of the download
+                threading.Thread(target=jarvis.brain.get, daemon=True).start()
+                return self._json({})
             if self.path == "/api/transcribe":
                 try:
                     return self._json({"text": jarvis.transcribe(body)})
@@ -352,7 +360,7 @@ def handler(jarvis: Jarvis, port: int):
                 return self._json({"error": "That question didn't arrive properly."}, 400)
             except (OSError, platform.StationhouseError) as e:
                 print(f"model failed: {e}", file=sys.stderr)
-                return self._json({"error": str(e) if isinstance(e, platform.ModelProblem) else "The local model isn't answering. Start Ollama, then ask again. Everything else here still works."}, 502)
+                return self._json({"error": str(e) if isinstance(e, platform.ModelProblem) else "The local model isn't answering. Try again in a moment. Everything else here still works."}, 502)
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -390,47 +398,11 @@ def memory_left() -> float | None:
     return s.free / 2**30 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)) else None
 
 
-def on_graphics(port: int = 11435) -> str | None:
-    """Start a private Ollama that may use a laptop's built-in graphics chip, which Ollama leaves off by default.
-
-    The person's own Ollama and their Windows settings stay as they are, and this one closes with Jarvis.
-    """
-    url = f"http://127.0.0.1:{port}"
-
-    def up() -> bool:
-        try:
-            with urllib.request.urlopen(url + "/api/version", timeout=1):
-                return True
-        except OSError:
-            return False
-
-    program = shutil.which("ollama") or os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe")
-    if up():
-        return url
-    if not os.path.exists(program):
-        return None
-    # One answer at a time, and no copies of earlier prompts. Those copies grew by about 0.2 GB with every new kind of question, up to 8 GB.
-    env = {**os.environ, "OLLAMA_HOST": f"127.0.0.1:{port}", "OLLAMA_IGPU_ENABLE": "1", "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1",
-           "LLAMA_ARG_CACHE_RAM": "0", "LLAMA_ARG_CTX_CHECKPOINTS": "4"}
-    server = subprocess.Popen([program, "serve"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if sys.platform == "win32":  # the model runs in a child process, so end that as well
-        atexit.register(lambda: subprocess.run(["taskkill", "/PID", str(server.pid), "/T", "/F"], capture_output=True,
-                                               creationflags=subprocess.CREATE_NO_WINDOW))
-    else:
-        atexit.register(server.terminate)
-    for _ in range(180):  # a busy laptop took 40 seconds
-        if up():
-            return url
-        time.sleep(0.5)
-    return None
-
-
 def main() -> None:
     p = argparse.ArgumentParser(description="Start Jarvis for Stationhouse")
     p.add_argument("--model", default="qwen3.5:4b")
-    p.add_argument("--ollama", default="http://127.0.0.1:11434")
-    p.add_argument("--graphics", action="store_true", help="run the model on a built-in graphics chip, in a private Ollama")
+    p.add_argument("--ollama", default=brain.USUAL)
+    p.add_argument("--graphics", action="store_true", help="run the model on a built-in graphics chip, in an engine of its own")
     p.add_argument("--port", type=int, default=8737)
     p.add_argument("--guide", action="store_true", help="open the research guide in the browser as well")
     p.add_argument("--guide-only", action="store_true", help="only the research guide: no microphone and nothing drawn on the screen")
@@ -447,9 +419,12 @@ def main() -> None:
     print(f"The research guide is at {url}  (Ctrl+C to stop)")
     on_screen = sys.platform == "win32" and not a.guide_only
     if a.graphics:
-        if own := on_graphics():
-            jarvis.ollama, jarvis.graphics = own, True
+        jarvis.graphics = True
+        if own := brain.start(True):
+            jarvis.ollama, jarvis.own = own, True
         print(f"The model runs through {jarvis.ollama}")
+    else:
+        jarvis.brain.wake()
     if on_screen and not importlib.util.find_spec("faster_whisper"):
         sys.exit('Jarvis needs its speech model to hear you: uv pip install ".[voice]"')
     if not on_screen:  # the companion reads these itself

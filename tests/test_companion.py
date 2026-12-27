@@ -857,3 +857,62 @@ def test_projects_are_read_side_by_side_and_keep_their_order(monkeypatch):
     c._learn()
     assert [b["id"] for _, b in c.boards] == ["a", "b", "d"] and c.notes.index("A:") < c.notes.index("B:") < c.notes.index("D:") and not c.trouble
     assert done.wait(5) and sorted(read) == [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")]  # one without a board still has pages
+
+
+class Brain:
+    """A computer that has no AI yet."""
+
+    def __init__(self, works=True):
+        self.doing, self.part, self.trouble, self.there, self.got, self.works = "", 0.0, "", False, 0, works
+
+    def has_model(self):
+        return self.there
+
+    def can(self):
+        return True
+
+    def get(self):
+        self.got += 1
+        self.there, self.trouble = self.works, "" if self.works else "The download stopped."
+        return self.works
+
+
+def without_ai(agree, works=True):
+    c, desk, model = jarvis("ok.")
+    c.brain, desk.agree = Brain(works), agree
+    model.online = type("O", (), {"talking": False})()
+    model.wake_model = lambda: None
+    return c, desk
+
+
+def until(true):
+    end = time.monotonic() + 5
+    while not true() and time.monotonic() < end:
+        time.sleep(0.02)
+    return true()
+
+
+def test_its_ai_is_fetched_only_after_a_press_on_the_card():
+    c, desk = without_ai(agree=False)
+    c.settle_in()
+    assert "3.4 GB" in desk.cards[0]["detail"] and c.brain.got == 0
+    c.settle_in()  # the next start doesn't ask again
+    assert len(desk.cards) == 1
+    desk.agree = True
+    c.hear("Set up your AI, please.")
+    assert len(desk.cards) == 2 and until(lambda: any("My AI is ready" in s for s in said(desk))) and c.brain.got == 1
+
+
+def test_a_failed_download_says_why_and_how_to_go_on():
+    c, desk = without_ai(agree=True, works=False)
+    c.settle_in()
+    assert until(lambda: any("The download stopped." in s and "set up your AI" in s for s in said(desk)))
+
+
+def test_talking_about_models_does_not_start_a_download():
+    c, desk = without_ai(agree=True)
+    for words in ("How do I set up the model in this task?", "What is an AI model?", "Download the model weights"):
+        assert not companion._SETUP.search(words)
+    c.brain.there = True
+    c.settle_in()
+    assert not desk.cards and not said(desk)

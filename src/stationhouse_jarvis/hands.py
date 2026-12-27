@@ -195,8 +195,8 @@ class Hands:
             self._helper.close()
             self._helper = None
 
-    def card(self, title: str, detail: str, yes: str) -> bool:
-        """Ask on a card. Only a press on it counts, never something that was heard."""
+    def card(self, title: str, detail: str, yes: str, stops: bool = True) -> bool:
+        """Ask on a card. Only a press on it counts, never something that was heard. With `stops`, a stop before the press cancels it."""
         c = self.c
         c.show("ready", "Waiting for you")
         try:
@@ -209,7 +209,7 @@ class Hands:
             print(f"asking: {e}", file=sys.stderr)
             return False
         self.settle()
-        return agreed and not c.stop.is_set()
+        return agreed and not (stops and c.stop.is_set())
 
     # ---- the person comes first
     def settle(self) -> None:
