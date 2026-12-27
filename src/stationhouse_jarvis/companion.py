@@ -108,7 +108,7 @@ _MORE = re.compile(r"\btell me (some )?more\b", re.I)
 _HOW_LONG = re.compile(r"\bhow (long|much time|many (hours|minutes))\b", re.I)
 _WHERE = re.compile(r"^\W*(?:(?:hey |ok(?:ay)? )?jarvis\W+)?(?:where(?:'s| is| are)|show me|point (?:to|at)|find|highlight)\s+(?:the |my |a )?"
                     r"(.{2,50}?)(?:\s+(?:button|link|tab|menu|icon|box))?\W*$", re.I)
-_UNFINISHED = re.compile(r"(\b(and|but|so|because|or|the|a|an|to|um+|uh+|with|of|for|if|then|my|about|is)[^\w?!]*|,|\u2026|\.\.\.|-)\s*$", re.I)
+_UNFINISHED = re.compile(r"(\b(a|an|the|and|or|my)\W*|\b(and|but|so|because|or|the|a|an|to|um+|uh+|with|of|for|if|then|my|about|is)[^\w?!]*|,|\u2026|\.\.\.|-)\s*$", re.I)
 _TASK = re.compile(r"\b(?:task|number)\W{0,3}(\d{1,5})\b", re.I)
 _SUBJECT = re.compile(r"^\W*\[\d{1,3}\]\s*(?=(is|says|shows|means|tells|lists|explains|contains|confirms)\b)")
 _NOTES = re.compile(r"station ?house|task|project|work on|conspiracy|marin|neuron|research", re.I)
@@ -117,10 +117,10 @@ _NOTES = re.compile(r"station ?house|task|project|work on|conspiracy|marin|neuro
 class Phrases:
     """Cuts a stream of sound into the stretches where someone speaks."""
 
-    QUIET, START, PREROLL, LONGEST = 18, 4, 8, 600  # in 50 ms pieces
+    QUIET, START, PREROLL, LONGEST = 15, 4, 8, 600  # in 50 ms pieces
 
     def __init__(self):
-        self.floor = 0.004
+        self.floor = 0.0008  # how loud the room is by itself
         self.reset()
 
     def reset(self):
@@ -135,7 +135,8 @@ class Phrases:
         return self.kept is not None
 
     def add(self, piece: bytes, level: float) -> bytes | None:
-        loud = level > max(0.008, self.floor * 3)
+        # Some microphones are set very low, so what counts as loud depends on the room. Once someone is speaking, their softer words count too.
+        loud = level > max(0.0025, self.floor * 3) * (0.6 if self.speaking else 1)
         if self.kept is None:
             self.before.append(piece)
             self.loud = self.loud + 1 if loud else 0
@@ -169,22 +170,27 @@ class Interrupt:
     def add(self, piece: bytes, level: float) -> bool:
         self.recent.append(piece)
         self.heard += 1
-        if self.heard > self.LEARN and level > max(0.03, self.echo * 3):
+        if self.heard > self.LEARN and level > max(0.005, self.echo * 3):
             self.loud += 1
         else:
-            self.loud = max(0, self.loud - 2)
-            self.echo = max(self.echo * 0.99, level)
+            self.loud = max(0, self.loud - 1)
+            # At first the loudest moment counts. Later it follows slowly, so that a person's softer words don't raise the bar.
+            self.echo = max(self.echo, level) if self.heard <= self.LEARN else self.echo * 0.98 + level * 0.02 if level > self.echo else self.echo * 0.998
         return self.loud >= self.NEED
 
 
-def sentences(pieces):
-    """Whole sentences from a streamed answer, so Jarvis can start talking before the answer is finished."""
+def sentences(pieces, soon: bool = False):
+    """Whole sentences from a streamed answer, so Jarvis can start talking before the answer is finished. With `soon`, a long first
+    sentence is given in two parts, at a place where people pause anyway."""
     text = ""
     for piece in pieces:
         text += piece
+        if soon and (m := re.match(r"\s*((?:\S+\s+){4,}?\S*[^\s,;.!?])(?:[,;]\s+(?=\w+\s)|\s+(?=(?:so|because|but|which|where|while)\s+\w+\s))", text)) and not re.search(r"[.!?]\s", m[1]):
+            yield m[1] + ","
+            text, soon = text[m.end():], False
         while m := re.match(r"\s*(.*?[.!?][\"')”]*)\s+(?=\S)", text, re.S):
             yield m[1]
-            text = text[m.end():]
+            text, soon = text[m.end():], False
     if text.strip():
         yield text.strip()
 
@@ -193,6 +199,8 @@ def _tidy(sentence: str) -> str:
     """Take the line numbers out, with the words that only introduce them, such as 'at line [12]'."""
     marks = r"\[\d{1,3}\](?:(?:\s*,)?(?:\s*(?:and|or))?\s*\[\d{1,3}\])*(?:\s+(?:of|on)\s+(?:the|your)\s+screen)?"
     sentence = re.sub(r"\blook\s+at\s+(?:the\s+)?lines?\s+" + marks, "look here", sentence, flags=re.I)
+    sentence = re.sub(r"\baccording to\s+(?:the\s+)?(?:lines?\s+)?" + marks, "according to your screen", sentence, flags=re.I)
+    sentence = re.sub(r"\b(find|read|check|shown|written|look|is|are)\b([^.,;]{0,40}?)\s+(?:at|on|in)\s+(?:the\s+)?lines?\s+" + marks + r"(?=[.!?]|$)", r"\1\2 here", sentence, flags=re.I)
     text = re.sub(r"\s*\b(?:at|on|in|see)\s+(?:the\s+)?lines?\s+" + marks, "", sentence, flags=re.I)
     text = re.sub(r"^\W*\[\d{1,3}\](?:,?\s*(?:and\s+|through\s+|to\s+)?\[\d{1,3}\])+\s+(?=[a-z])", "These ", text)
     text = re.sub(r"\b(?:at|on|in|through|from|by|see)\s+" + marks + r"(?=\s+(?:to|is|are|and|for|which|that|as|because|so)\b|[,.;!?]|$)", "here", text, flags=re.I)
@@ -205,7 +213,7 @@ def _tidy(sentence: str) -> str:
 
 def aim(sentence: str, lines: list) -> tuple[str, dict | None]:
     """The words to say, and the box of the screen line they are about."""
-    sentence = re.sub(r"\bline (\d{1,3})\b", r"line [\1]", sentence, flags=re.I)  # a number without its brackets
+    sentence = re.sub(r"\bline (?:number )?(\d{1,3})\b", r"line [\1]", sentence, flags=re.I)  # a number without its brackets
 
     def words(m):  # "claim it at [4]" is easier to follow as "claim it at Tasks"
         i, before = int(m[1]), sentence[:m.start()]
@@ -476,7 +484,7 @@ class Companion:
         return bool(self.added)
 
     def hear(self, text: str) -> None:
-        text = text.strip()
+        text = re.sub(r"^\W*(?:(?:hold on|wait|actually|um+|uh+|well|oh)\W+)+(?=\w+\W+\w)", "", text.strip(), flags=re.I)
         offered, self.offered = self.offered, False
         if offered and _YES.match(text):
             return self.take_there(1 if "second" in text.lower() else 0 if "first" in text.lower() else self.which)
@@ -976,7 +984,10 @@ class Companion:
         said, skip = [], []
 
         def parts():
-            for sentence in sentences(self._until_stopped(self.jarvis.reply(messages))):
+            longest = 5 if re.search(r"\b(explain|why|how|simpler|difference|example|walk|understand|summar)", question, re.I) else 3
+            for sentence in sentences(self._until_stopped(self.jarvis.reply(messages)), soon=True):
+                if len(said) >= longest:  # a small model starts to ramble
+                    return
                 words, box = aim(sentence, lines)
                 known = str(messages[-1]["content"]).lower()
                 if any(m[0].lower() not in known for m in _TIME.finditer(words)):  # a length of time that nobody gave

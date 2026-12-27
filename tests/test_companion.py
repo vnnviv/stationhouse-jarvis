@@ -683,3 +683,28 @@ def test_guesses_about_code_and_time_need_words_on_the_page():
     c, desk, model = jarvis("No, you never need to code.")
     c.hear("Do I need to code for this?")
     assert said(desk)[-1].startswith("I can't see that on this page") and not model.sent
+
+
+@pytest.mark.parametrize("raw,words", [("You find that definition on line [2].", "You find that definition here."), ("It is at line number 3 of your screen.", "It is here."),
+                                       ("According to [2] on the screen, it helps.", "According to your screen, it helps.")])
+def test_lines_become_plain_words(raw, words):
+    assert companion.aim(raw, [])[0] == words
+
+
+def test_a_quiet_voice_is_heard_and_can_interrupt():
+    p = companion.Phrases()
+    out = [p.add(b"x", 0.00015) for _ in range(40)] + [p.add(b"v", 0.004) for _ in range(20)] + [p.add(b"x", 0.00015) for _ in range(20)]
+    assert any(out)
+    i = companion.Interrupt()
+    assert not any(i.add(b"e", 0.001 + 0.001 * (n % 3)) for n in range(200))
+    assert any(i.add(b"v", 0.012 if n % 4 else 0.004) for n in range(30))
+
+
+def test_a_long_first_sentence_starts_early():
+    assert list(companion.sentences(iter(["A control is a comparison, where the thing ", "tested is left out. It helps."]), soon=True)) == [
+        "A control is a comparison,", "where the thing tested is left out.", "It helps."]
+    assert list(companion.sentences(iter(["Yes. It helps, and so on."]), soon=True)) == ["Yes.", "It helps, and so on."]
+
+
+def test_a_cut_off_question_waits_even_with_a_question_mark():
+    assert companion._UNFINISHED.search("Can you explain what a?") and not companion._UNFINISHED.search("What is this for?")

@@ -98,9 +98,12 @@ class Jarvis:
 
     def words(self, sound) -> str:
         """Speech to text from sound in memory. Stretches that are probably not speech are left out."""
+        top = float(abs(sound).max()) if len(sound) else 0.0
+        if 0.002 < top < 0.4:  # a microphone that is set low
+            sound = sound * min(0.4 / top, 40)
         with self._lock:
             parts, _ = self._speech().transcribe(sound, language="en", beam_size=1, vad_filter=True, condition_on_previous_text=False,
-                                                 hotwords="Jarvis Stationhouse ConspiracyBench Marin neuron")
+                                                 hotwords="Jarvis Stationhouse ConspiracyBench Marin neuron baseline control Tasks Overview")
             return " ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.6 and p.avg_logprob > -1)
 
     def _chat(self, messages: list, limit: int, form: dict | None = None):
