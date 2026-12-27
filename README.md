@@ -146,6 +146,12 @@ The session opens with the research screen, or by saying "I have a research ques
 
 Jarvis says what it is doing while it searches, and says when it is the contributor's turn. It then offers to read the quotes one at a time: where each is from, its exact words, and one thing to look at in it. "Next", "go back", "say that again" and "open it" work here. What it means is left to the contributor.
 
+More things to say during a session:
+
+- **A follow-up**, such as "what was the sample size in that one?". It is answered from the quotes and the source, not from the screen.
+- **"Read the whole paper."** For papers on arXiv that have a web version, Jarvis reads all of it, and later answers use the parts that fit the question.
+- **"Continue my research."** Opens the last saved question with the contributor's notes, and offers to search again.
+
 1. **A question.** Typed or spoken.
 2. **Questions back.** One about what they mean, and one about what they expect to find. Any can be skipped.
 3. **Permission to search.** For each question the contributor chooses Stationhouse only, or Stationhouse and the web. The exact search words are shown first and can be changed.
@@ -153,6 +159,8 @@ Jarvis says what it is doing while it searches, and says when it is the contribu
 5. **A short answer** that names the quotes it rests on, where sources agree and differ, why it could be wrong, and what is missing.
 6. **Notes.** The contributor talks or types freely. Jarvis cuts this into short notes using only their words, and asks one question to take the thought further. Every note can be edited.
 7. **Saving.** Jarvis asks every time. A saved file goes in `Documents\Stationhouse\Research`, with the contributor's words, the quotes and Jarvis's suggestions under separate headings. Nothing is written without a yes.
+
+**Everyday words.** Papers have their own names for things, such as "sycophancy" for telling people what they want to hear. Jarvis searches with the researcher's word too. When a result shares few words with the question, the model looks at its title and one sentence and decides whether it is worth reading. In a small test with `qwen3.5:4b` on a cloud computer, five questions that were not used while building this went from 1 of 18 relevant papers kept to 15 of 18, and no unrelated paper was let in. The papers were chosen by hand and mixed with unrelated ones, so this does not measure live searches. Choosing took 12 to 15 seconds on that computer, which has no graphics card.
 
 Some of this is enforced by the program and does not depend on the model:
 
@@ -179,7 +187,7 @@ Some of this is enforced by the program and does not depend on the model:
 - **Spoken questions** stay on this computer unless a second box is ticked, "Also use it when I talk to Jarvis". Each question then sends the words that are on the screen at that moment to the smaller [gpt-oss-20b](https://huggingface.co/openai/gpt-oss-20b). Sound and pictures are never sent.
 - The key is kept in the user's local app folder, and one button deletes it.
 
-**Limits.** Abstracts are read, not full papers. The checks above catch unsupported numbers and missing sources, but a sentence can still misread its quote. Whether a quote fits an idea is the model's judgment. Quotes should be read in their source before they are relied on.
+**Limits.** Abstracts are read, not full papers, unless the contributor asks for the whole paper. The checks above catch unsupported numbers and missing sources, but a sentence can still misread its quote. Whether a quote fits an idea is the model's judgment. Quotes should be read in their source before they are relied on.
 
 ---
 

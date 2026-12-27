@@ -916,3 +916,16 @@ def test_talking_about_models_does_not_start_a_download():
     c.brain.there = True
     c.settle_in()
     assert not desk.cards and not said(desk)
+
+
+def test_a_long_talk_never_sends_more_than_the_model_can_read():
+    """It would lose the rules at the start without saying so."""
+    c, _, _ = jarvis("ok.")
+    c.history = [{"role": r, "content": "word " * 160} for r in ("user", "assistant")] * 3
+    lines = [["some words on the screen", .1, .1, .1, .1]] * 300
+    sent = c._messages(lines, None, "<task>first</task>" + "page " * 3000 + "What is my question?")
+    assert sum(len(m["content"]) for m in sent) <= companion.MOST_SENT + 10
+    assert "<task>first" in sent[-1]["content"] and sent[-1]["content"].endswith("What is my question?")
+    ahead = c._messages(lines, None, "<task>first</task>")  # what is read ahead has to be the start of it
+    assert ahead[:-1] == sent[:-1] and sent[-1]["content"].startswith(ahead[-1]["content"])
+    assert len(c._messages([["Hi", 0, 0, 1, 1]], None, "Short?")) == 8

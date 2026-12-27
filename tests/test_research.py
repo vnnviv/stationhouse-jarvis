@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from stationhouse_jarvis import app, library, platform, research, web_sources
+from stationhouse_jarvis import app, companion, library, platform, research, web_sources
 from test_app import call
 from test_companion import HOME, home, jarvis, rows, said  # noqa: F401
 
@@ -28,7 +28,7 @@ class Brain:
         self.sent.append(messages)
         for kind in ("questions", "helps", "answer", "keep", "question"):
             if kind in form["properties"]:
-                got = self.say[kind]
+                got = self.say.get(kind, {"keep": []}) if kind == "keep" else self.say[kind]
                 if isinstance(got, Exception):
                     raise got
                 if kind == "helps":  # a judgement for the sentence that holds these words
@@ -68,7 +68,7 @@ def test_quotes_are_the_sources_own_words_with_a_link(session):
     assert {q["fit"] for q in out["quotes"]} == {"supports", "against"} and out["trouble"] == ["Web search: That site is busy."]
     session.jarvis.say["answer"]["disagree"] = ""
     assert "seems to go against it" in session.look(True, wait=True)["result"]["disagree"]  # a difference is never dropped
-    assert "Yes, I think it does" in session.jarvis.sent[1][1]["content"]
+    assert "Yes, I think it does" in next(m for m in session.jarvis.sent if "<sentence>" in m[1]["content"])[1]["content"]
 
 
 def test_what_every_check_starts_with_is_read_ahead_once(session):
@@ -105,7 +105,8 @@ def test_nothing_found_is_said_and_not_filled_in(session, monkeypatch):
     monkeypatch.setattr(web_sources, "look", lambda w: ([dict(WHEEL)], []))
     session.start(QUESTION)
     out = session.look(True, wait=True)
-    assert out["step"] == "ready" and not out["quotes"] and not out["result"]["answer"] and len(session.jarvis.sent) == 1
+    assert out["step"] == "ready" and not out["quotes"] and not out["result"]["answer"]
+    assert not any("<sentence>" in m[1]["content"] or "<evidence>" in m[1]["content"] for m in session.jarvis.sent)  # it was asked back and shown the title, and nothing was made of it
 
 
 def test_a_retracted_paper_is_never_evidence():
@@ -465,3 +466,98 @@ def test_a_place_that_could_not_be_searched_is_named_aloud(talk):
     c, _, _, s = talk
     s.step, s.trouble, s.result = "ready", ["Marginalia: it is busy.", "Marginalia: it is busy."], {}
     assert "I couldn't search Marginalia this time." in c.summary()
+
+
+SYCOPHANCY = {"where": "Paper", "title": "Sycophancy in assistants", "url": "https://arxiv.org/abs/2310.13548", "date": "2023", "about": "",
+              "text": "We find that assistants often agree with a user even when the user is wrong. We tested 5 assistants on 4 tasks."}
+
+
+def test_a_paper_that_uses_other_words_is_kept_when_the_model_picks_it(session, monkeypatch):
+    """Someone new doesn't know the word "sycophancy", and used to be told that nothing was found."""
+    ask = "Do chatbots tell people what they want to hear?"
+    assert research.shortlist(ask, [dict(SYCOPHANCY)]) == ([], [])
+    monkeypatch.setattr(web_sources, "look", lambda w: ([dict(WHEEL), dict(SYCOPHANCY)], []))
+    session.jarvis.say |= {"keep": {"keep": [2, 99]}, "helps": [("often agree", {"helps": "answers"})], "answer": {"answer": [{"text": "Assistants often agree with a user who is wrong.", "from": [1]}], "unsure": "", "missing": ""}}
+    session.start(ask)
+    out = session.look(True, wait=True)
+    assert [s["title"] for s in out["sources"]] == ["Sycophancy in assistants"] and out["quotes"][0]["direct"]
+
+
+def test_a_failed_choice_keeps_what_shares_the_words(session):
+    session.jarvis.say["keep"] = OSError("off")
+    session.start(QUESTION)
+    assert len(session.look(True, wait=True)["sources"]) == 2
+
+
+@pytest.fixture
+def studying(talk):
+    c, desk, opened, s = talk
+    s.start(QUESTION)
+    c.following = True
+    c.look_up(True)
+    c.waiting = ""
+    return c, desk, s
+
+
+def test_a_follow_up_is_answered_from_the_evidence_and_not_the_screen(studying):
+    c, _, s = studying
+    c.read_quote(next(i for i, q in enumerate(s.quotes) if "40 of 100" in q["quote"]))
+    c.hear("What was the sample size in that one?")
+    sent = c.jarvis.sent[-1]
+    assert sent[0]["content"] == companion.STUDY and QUESTION in sent[-1]["content"] and "Random neurons change 2 of 100" in sent[-1]["content"] and "<screen>" not in sent[-1]["content"]
+    c.hear("What does this button do on the screen?")
+    assert "<screen>" in c.jarvis.sent[-1][-1]["content"]
+
+
+@pytest.mark.parametrize("kind,noted", [("thought", 1), ("question", 0), (OSError("off"), 1)])
+def test_a_thought_that_starts_like_a_question_is_kept(studying, kind, noted):
+    c, _, s = studying
+    ask = getattr(c.jarvis, "choose", None)
+
+    def choose(messages, form, limit=80):
+        if "kind" not in form["properties"]:
+            return ask(messages, form, limit)
+        if isinstance(kind, OSError):
+            raise kind
+        return {"kind": kind}
+    c.jarvis.choose = choose
+    c.hear("How they measured it seems weak to me")
+    assert len(s.notes) == noted
+
+
+def test_a_whole_paper_is_read_only_when_asked_and_used_for_the_next_question(studying, monkeypatch):
+    c, desk, s = studying
+    monkeypatch.setattr(web_sources, "whole_paper", lambda url: "Intro words that say nothing much here.\n" * 400 + "We tested 12 models with 300 prompts each in every run.")
+    c.hear("Read the whole paper")
+    assert "read all of it" in said(desk)[-1]
+    c.hear("How many models did they test?")
+    assert "12 models with 300 prompts" in c.jarvis.sent[-1][-1]["content"] and len(c.jarvis.sent[-1][-1]["content"]) < 9000
+
+
+def test_only_arxiv_papers_are_read_whole(monkeypatch):
+    seen = []
+    monkeypatch.setattr(web_sources, "page", lambda url, most=0: seen.append(url) or {"text": "words"})
+    for url in ("https://arxiv.org/abs/2310.13548", "https://arxiv.org/pdf/2310.13548v2", "https://doi.org/10.48550/arXiv.2310.13548"):
+        assert web_sources.whole_paper(url) == "words"
+    assert set(seen) == {"https://arxiv.org/html/2310.13548"}
+    with pytest.raises(web_sources.WebError, match="arXiv"):
+        web_sources.whole_paper("https://example.org/2310.13548")
+
+
+def test_an_earlier_question_can_be_picked_up_again(studying):
+    c, desk, s = studying
+    s.write(["# not a heading", "3. a number first", "They used few prompts"])
+    s.save()
+    s.close()
+    c.following = False
+    c.hear("Continue my research")
+    assert s.question == QUESTION and [n["text"] for n in s.notes] == ["# not a heading", "3. a number first", "They used few prompts"]
+    assert "Shall I search again" in said(desk)[-1] and s.step == "asking"
+    c.hear("Stationhouse only")
+    assert s.step == "ready" and len(s.notes) == 3
+
+
+def test_picking_up_with_nothing_saved_asks_for_a_question(talk):
+    c, desk, _, s = talk
+    c.hear("Continue my last research")
+    assert "don't have any saved research" in said(desk)[-1] and c.waiting == "question"
