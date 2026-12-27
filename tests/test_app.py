@@ -106,3 +106,11 @@ def test_latest_update_has_its_date_and_no_repeated_title(monkeypatch):
     monkeypatch.setattr(platform, "_project", lambda p: p)
     monkeypatch.setattr(platform, "run", lambda *a, **k: {"update": {"title": "Done", "text": "Done\n\nMore.", "postedAt": "2026-12-23T10:00:00Z"}})
     assert platform.latest_update("p")["update"] == {"title": "Done", "text": "More.", "status": None, "date": "2026-12-23"}
+
+
+def test_a_private_ollama_that_is_already_running_is_reused(monkeypatch):
+    import contextlib
+
+    monkeypatch.setattr(app.urllib.request, "urlopen", lambda *a, **k: contextlib.nullcontext())
+    monkeypatch.setattr(app.subprocess, "Popen", lambda *a, **k: pytest.fail("started a second one"))
+    assert app.on_graphics() == "http://127.0.0.1:11435"

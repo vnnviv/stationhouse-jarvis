@@ -22,7 +22,7 @@ from pathlib import Path
 from . import guides, platform, voice
 
 RULES = """You are Jarvis. You live on someone's screen and talk with them. They are new to AI research and work on Stationhouse,
-an open site where volunteers do AI research together. You are spoken Your answer is spoken aloud. Use one to three short sentences,
+an open site where volunteers do AI research together. Your answer is spoken aloud. Use one to three short sentences,
 or up to five when they ask you to explain something. Use no lists, and explain any technical word you use.
 <screen> holds the text on their screen right now. Every line starts with its number, and some letters are misread.
 When you talk about something on the screen, start that sentence with its line number in square brackets, like this:
@@ -56,6 +56,7 @@ _SIZE = re.compile(r"\b(bigger|larger|smaller)\b.*\b(text|captions?|letters|word
 _VOICE = re.compile(r"\b(change|switch|different|another|new|other)\b.*\bvoice\b", re.I)
 _SPEED = re.compile(r"\b(talk|speak|go|say it|read)\b.*\b(slower|faster)\b|^\W*(slower|faster)\W*$", re.I)
 _MARK = re.compile(r"\[(\d{1,3})\]\s*")
+_SUBJECT = re.compile(r"^\W*\[\d{1,3}\]\s*(?=(is|says|shows|means|tells|lists|explains|contains|confirms)\b)")
 _NOTES = re.compile(r"station ?house|task|project|work on|conspiracy|marin|neuron|research", re.I)
 
 
@@ -110,12 +111,13 @@ def sentences(pieces):
 
 def aim(sentence: str, lines: list) -> tuple[str, dict | None]:
     """The words to say, and the box of the screen line they are about."""
-    said = re.sub(r"[*_`#]", "", _MARK.sub("", sentence)).strip()
-    pick = next((int(n) for n in _MARK.findall(sentence) if 0 < int(n) <= len(lines)), None)
-    if pick is None:  # the model named something without its number
-        low = said.lower()
-        named = [i for i, line in enumerate(lines, 1) if len(line[0].split()) > 1 and len(line[0]) > 7 and line[0].lower() in low]
-        pick = max(named, key=lambda i: len(lines[i - 1][0]), default=None)
+    said = re.sub(r"[*_`#]", "", _MARK.sub("", _SUBJECT.sub("This ", sentence))).strip()
+    # Small models often name the right words with the wrong number, so words that are on the screen come first.
+    low = said.lower()
+    named = [i for i, line in enumerate(lines, 1) if len(line[0].split()) > 1 and len(line[0]) > 7 and line[0].lower() in low]
+    pick = max(named, key=lambda i: len(lines[i - 1][0]), default=None)
+    if pick is None:
+        pick = next((int(n) for n in _MARK.findall(sentence) if 0 < int(n) <= len(lines)), None)
     if pick is None:
         return said, None
     return said, dict(zip("xywh", lines[pick - 1][1:]))

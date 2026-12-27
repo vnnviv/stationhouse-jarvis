@@ -109,7 +109,7 @@ def segments(lines: list) -> list:
         group = [words[0]]
         for a, b in zip(words, words[1:]):
             # Widths are shares of the screen's width and heights of its height, so allow for a wide screen.
-            if b[1] - (a[1] + a[3]) > 0.9 * max(a[4], b[4]) or b[1] < a[1]:
+            if b[1] - (a[1] + a[3]) > 0.5 * max(a[4], b[4]) or b[1] < a[1]:
                 out.append(_join(group))
                 group = []
             group.append(b)

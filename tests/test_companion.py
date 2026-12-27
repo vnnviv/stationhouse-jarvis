@@ -334,3 +334,9 @@ def test_a_tampered_voice_file_is_refused(monkeypatch, tmp_path):
     with pytest.raises(OSError):
         voice.fetch("voices-v1.0.bin")
     assert not list(tmp_path.iterdir())
+
+
+def test_the_words_named_beat_a_wrong_number():
+    lines = [["Related tasks", 0, 0, 0.1, 0.1], ["Claim this task", 0.5, 0.5, 0.1, 0.1]]
+    assert companion.aim('[1] Click "Claim this task" to start.', lines)[1]["x"] == 0.5
+    assert companion.aim("[1] is where the others are.", lines) == ("This is where the others are.", {"x": 0, "y": 0, "w": 0.1, "h": 0.1})
