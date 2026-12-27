@@ -1666,9 +1666,10 @@ class Companion:
             self.say("I couldn't fill it in just now. The quotes are still here.", None)
             return self.rest()
         silent = sum(not r["limit"] for r in got["rows"])
+        who = "It names" if many == 1 else f"{silent} of them {'names' if silent == 1 else 'name'}"
         self.say_all((words, None) for words in filter(None, [
             f"The table has {many} {'source' if many == 1 else 'sources'}. Say, open the research page, to see it.",
-            f"{'It names' if many == 1 else f"{silent} of them {'names' if silent == 1 else 'name'}"} no limits in the part I read, so read {'that one' if silent == 1 else 'those'} with care." if silent else "",
+            f"{who} no limits in the part I read, so read {'that one' if silent == 1 else 'those'} with care." if silent else "",
             "When you save, the table goes in a file for Excel or Google Sheets. Which row surprises you?"]))
         self.rest()
 
