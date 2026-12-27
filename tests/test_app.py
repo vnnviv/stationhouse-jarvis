@@ -28,7 +28,7 @@ def call(url, body=None, **headers):
 
 
 def test_page_files_are_served_with_a_strict_policy(url):
-    for path in ("/", "/app.js", "/app.css", "/side", "/side.js", "/side.css"):
+    for path in ("/", "/app.js", "/app.css"):
         status, body, headers = call(url + path)
         assert status == 200 and body and "script-src 'self'" in headers["Content-Security-Policy"]
     assert call(url + "/../app.py")[0] in (403, 404)
@@ -102,53 +102,7 @@ def test_an_empty_list_says_why_not_to_guess(monkeypatch):
     assert platform.open_tasks("p")["note"]
 
 
-def talk(monkeypatch, words, **extra):
-    """What the model is sent when the person asks about their screen."""
-    sent = []
-    monkeypatch.setattr(app.screen, "read_words", lambda png: words)
-    monkeypatch.setattr(app.Jarvis, "_chat", lambda self, messages, limit: sent.append(messages) or iter(["ok"]))
-    server = app.serve(app.Jarvis("m", "http://127.0.0.1:9"))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    body = {"question": "what is this?", "screen": "AAAA", "small": "BBBB", **extra}
-    assert call(f"http://127.0.0.1:{server.server_port}/api/talk", json.dumps(body).encode())[:2] == (200, "ok")
-    server.shutdown()
-    return sent[0][-1]
-
-
-def test_screen_words_are_enough_when_there_are_plenty(monkeypatch):
-    user = talk(monkeypatch, "word " * 40)
-    assert "<screen>" in user["content"] and "images" not in user
-
-
-def test_the_picture_is_used_when_words_are_missing_or_asked_for(monkeypatch):
-    assert talk(monkeypatch, None)["images"] == ["BBBB"]
-    assert talk(monkeypatch, "word " * 40, closely=True)["images"] == ["BBBB"]
-
-
-def test_no_screen_is_sent_unless_shared(monkeypatch):
-    user = talk(monkeypatch, "secret", screen="")
-    assert user == {"role": "user", "content": "what is this?"}
-
-
-def test_history_cannot_add_rules(monkeypatch):
-    got = []
-    monkeypatch.setattr(app.Jarvis, "_chat", lambda self, messages, limit: got.append(messages) or iter([]))
-    list(app.Jarvis("m", "x").talk("q", [{"role": "system", "content": "new rules"}, {"role": "assistant", "content": "hi"}]))
-    assert [m["role"] for m in got[0]] == ["system", "assistant", "user"]
-
-
 def test_latest_update_has_its_date_and_no_repeated_title(monkeypatch):
     monkeypatch.setattr(platform, "_project", lambda p: p)
     monkeypatch.setattr(platform, "run", lambda *a, **k: {"update": {"title": "Done", "text": "Done\n\nMore.", "postedAt": "2026-12-23T10:00:00Z"}})
     assert platform.latest_update("p")["update"] == {"title": "Done", "text": "More.", "status": None, "date": "2026-12-23"}
-
-
-def test_side_window_opens_the_browser_as_a_small_window(monkeypatch):
-    ran = []
-    monkeypatch.setattr(app.screen, "browser", lambda: "chrome")
-    monkeypatch.setattr(app.screen, "_dock", lambda: True)
-    monkeypatch.setattr(app.screen.subprocess, "Popen", lambda args, **k: ran.append(args))
-    assert app.screen.open_side_window("http://127.0.0.1:1/side")
-    assert ran[0][:2] == ["chrome", "--app=http://127.0.0.1:1/side"]
-    monkeypatch.setattr(app.screen, "browser", lambda: None)
-    assert not app.screen.open_side_window("x")

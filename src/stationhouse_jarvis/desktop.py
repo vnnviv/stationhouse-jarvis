@@ -1,0 +1,240 @@
+"""The Windows parts of Jarvis: microphone, picture of the screen, drawing on the screen, voice and the pause key.
+
+They use what ships with Windows (through ctypes and Windows PowerShell), so nothing unsigned has to run.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import re
+import secrets
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+from importlib.resources import files
+
+RATE = 16000
+BLOCK = 800  # 50 ms
+_NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+class Helper:
+    """One PowerShell script, reached over a private local connection that needs a one-time key."""
+
+    def __init__(self, script: str):
+        text = files(__package__).joinpath("windows", script).read_text(encoding="utf-8")
+        key = secrets.token_hex(16)
+        self._lock = threading.Lock()
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            s.settimeout(30)
+            env = {**os.environ, "JARVIS_PORT": str(s.getsockname()[1]), "JARVIS_KEY": key}
+            self.process = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Sta", "-Command", _load(env, text)],
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=env, creationflags=_NOWIN)
+            while True:
+                conn, _ = s.accept()
+                conn.settimeout(60)
+                self._file = conn.makefile("rw", encoding="utf-8", newline="\n")
+                if self._file.readline().lstrip("\ufeff").strip() == key and self._file.readline().strip() == "ready":
+                    self._conn = conn
+                    return
+                conn.close()
+
+    def send(self, **message) -> None:
+        try:
+            with self._lock:
+                self._file.write(json.dumps(message) + "\n")
+                self._file.flush()
+        except (OSError, ValueError) as e:
+            print(f"a helper stopped: {e}", file=sys.stderr)
+
+    def ask(self, **message) -> dict:
+        with self._lock:
+            self._file.write(json.dumps(message) + "\n")
+            self._file.flush()
+            answer = json.loads(self._file.readline() or '{"error": "the helper stopped"}')
+        if answer.get("error"):
+            raise OSError(answer["error"])
+        return answer
+
+    def close(self) -> None:
+        self._conn.close()
+        self.process.terminate()
+
+
+def _load(env: dict, text: str) -> str:
+    """Hand the script over through the environment, because a command line has a length limit."""
+    size = 30000
+    parts = [text[i:i + size] for i in range(0, len(text), size)]
+    for i, part in enumerate(parts):
+        env[f"JARVIS_SCRIPT_{i}"] = part
+    joined = " + ".join(f"$env:JARVIS_SCRIPT_{i}" for i in range(len(parts)))
+    return f". ([scriptblock]::Create({joined}))"
+
+
+def click_through(pid: int) -> int:
+    """Let the mouse pass through the drawing, and keep it out of Alt+Tab. Returns how many windows were set."""
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    call = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user.EnumWindows.argtypes = [call, wintypes.LPARAM]
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+    user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    done = []
+
+    def each(hwnd, _):
+        owner, title = wintypes.DWORD(), ctypes.create_unicode_buffer(64)
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        user.GetWindowTextW(hwnd, title, 64)
+        if owner.value == pid and title.value == "Jarvis overlay":
+            # transparent to the mouse, no taskbar or Alt+Tab entry, never takes the keyboard
+            user.SetWindowLongW(hwnd, -20, user.GetWindowLongW(hwnd, -20) | 0x20 | 0x80 | 0x08000000)
+            done.append(hwnd)
+        return True
+
+    user.EnumWindows(call(each), 0)
+    return len(done)
+
+
+def photograph(path: str) -> None:
+    """Save a picture of the main screen, at its real size, as a BMP file."""
+    from ctypes import wintypes
+
+    user, gdi = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+    H = wintypes.HANDLE
+    user.SetThreadDpiAwarenessContext.argtypes, user.SetThreadDpiAwarenessContext.restype = [H], H
+    user.GetDC.argtypes, user.GetDC.restype = [H], H
+    user.ReleaseDC.argtypes = [H, H]
+    gdi.CreateCompatibleDC.argtypes, gdi.CreateCompatibleDC.restype = [H], H
+    gdi.CreateCompatibleBitmap.argtypes, gdi.CreateCompatibleBitmap.restype = [H, ctypes.c_int, ctypes.c_int], H
+    gdi.SelectObject.argtypes, gdi.SelectObject.restype = [H, H], H
+    gdi.BitBlt.argtypes = [H] + [ctypes.c_int] * 4 + [H, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
+    gdi.GetDIBits.argtypes = [H, H, wintypes.UINT, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+    gdi.DeleteObject.argtypes = gdi.DeleteDC.argtypes = [H]
+    before = user.SetThreadDpiAwarenessContext(H(-4))
+    w, h = user.GetSystemMetrics(0), user.GetSystemMetrics(1)
+    screen = user.GetDC(None)
+    memory = gdi.CreateCompatibleDC(screen)
+    bitmap = gdi.CreateCompatibleBitmap(screen, w, h)
+    old = gdi.SelectObject(memory, bitmap)
+    try:
+        ok = gdi.BitBlt(memory, 0, 0, w, h, screen, 0, 0, 0x00CC0020)
+        gdi.SelectObject(memory, old)
+        info = struct.pack("<IiiHHIIiiII", 40, w, h, 1, 32, 0, w * h * 4, 0, 0, 0, 0)
+        pixels = ctypes.create_string_buffer(w * h * 4)
+        ok = ok and gdi.GetDIBits(memory, bitmap, 0, h, pixels, ctypes.create_string_buffer(info, 52), 0)
+    finally:
+        gdi.DeleteObject(bitmap)
+        gdi.DeleteDC(memory)
+        user.ReleaseDC(None, screen)
+        user.SetThreadDpiAwarenessContext(before)
+    if not ok:
+        raise OSError("Windows didn't let me see the screen")
+    with open(path, "wb") as f:
+        f.write(b"BM" + struct.pack("<IHHI", 54 + len(pixels), 0, 0, 54) + info)
+        f.write(pixels)
+
+
+class _Header(ctypes.Structure):
+    _fields_ = [("data", ctypes.c_void_p), ("length", ctypes.c_uint32), ("recorded", ctypes.c_uint32),
+                ("user", ctypes.c_void_p), ("flags", ctypes.c_uint32), ("loops", ctypes.c_uint32),
+                ("next", ctypes.c_void_p), ("reserved", ctypes.c_void_p)]
+
+
+def microphone(stop: threading.Event):
+    """Yield 50 ms pieces of sound from the default microphone until `stop` is set."""
+    mm = ctypes.WinDLL("winmm")
+    handle = ctypes.c_void_p()
+    kind = struct.pack("<HHIIHHH", 1, 1, RATE, RATE * 2, 2, 16, 0)
+    for f in (mm.waveInPrepareHeader, mm.waveInAddBuffer, mm.waveInUnprepareHeader):
+        f.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+    for f in (mm.waveInStart, mm.waveInReset, mm.waveInClose):
+        f.argtypes = [ctypes.c_void_p]
+    mm.waveInOpen.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_uint32]
+    if mm.waveInOpen(ctypes.byref(handle), 0xFFFFFFFF, kind, 0, 0, 0):
+        raise OSError("no microphone is available, or Windows is blocking it")
+    size = ctypes.sizeof(_Header)
+    buffers = [ctypes.create_string_buffer(BLOCK * 2) for _ in range(20)]  # one second of slack
+    heads = [_Header(ctypes.addressof(b), BLOCK * 2) for b in buffers]
+    try:
+        for h in heads:
+            mm.waveInPrepareHeader(handle, ctypes.byref(h), size)
+            mm.waveInAddBuffer(handle, ctypes.byref(h), size)
+        mm.waveInStart(handle)
+        i, last = 0, time.monotonic()
+        while not stop.is_set():
+            if heads[i].flags & 1:
+                sound = buffers[i].raw[:heads[i].recorded]
+                heads[i].flags &= ~1
+                mm.waveInAddBuffer(handle, ctypes.byref(heads[i]), size)
+                i, last = (i + 1) % len(heads), time.monotonic()
+                yield sound
+            elif time.monotonic() - last > 3:
+                raise OSError("the microphone stopped sending sound")
+            else:
+                time.sleep(0.01)
+    finally:
+        mm.waveInReset(handle)
+        for h in heads:
+            mm.waveInUnprepareHeader(handle, ctypes.byref(h), size)
+        mm.waveInClose(handle)
+
+
+def microphone_user() -> str | None:
+    """The name of another app that is using the microphone now, such as a call, or None."""
+    import winreg
+
+    base = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+
+    def busy(path):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+                names = [winreg.EnumKey(k, i) for i in range(winreg.QueryInfoKey(k)[0])]
+        except OSError:
+            return
+        for name in names:
+            if name == "NonPackaged":
+                yield from busy(path + "\\" + name)
+                continue
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path + "\\" + name) as k:
+                    if winreg.QueryValueEx(k, "LastUsedTimeStart")[0] and not winreg.QueryValueEx(k, "LastUsedTimeStop")[0]:
+                        yield name
+            except OSError:
+                pass
+
+    return next((n for n in map(app_name, busy(base)) if n != "Python"), None)
+
+
+def app_name(key: str) -> str:
+    """'C:#Program Files#Zoom#bin#Zoom.exe' to 'Zoom', and 'Microsoft.Teams_8wekyb3d8bbwe' to 'Teams'."""
+    name = re.sub(r"\.exe$", "", key.split("#")[-1], flags=re.I).split("_")[0].split(".")[-1]
+    return "Python" if re.match(r"pythonw?\d*$", name, re.I) else name[:1].upper() + name[1:]
+
+
+def pause_key(pressed) -> bool:
+    """Call `pressed` whenever Ctrl+Alt+J is typed in any app. Blocks; False if another app has that key."""
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    if not user.RegisterHotKey(None, 1, 0x0001 | 0x0002 | 0x4000, ord("J")):
+        return False
+    message = wintypes.MSG()
+    while user.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+        if message.message == 0x0312:
+            pressed()
+    return True
+
+
+def play(path: str, seconds: float, stop: threading.Event) -> None:
+    import winsound
+
+    winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+    if stop.wait(seconds):
+        winsound.PlaySound(None, 0)

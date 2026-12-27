@@ -8,7 +8,7 @@ Read-only Stationhouse tools for a local assistant that runs on open models, and
 - [Status and scope](#status-and-scope)
 - [Setup on Windows](#setup-on-windows)
 - [The research screen](#the-research-screen)
-- [The side window](#the-side-window)
+- [Jarvis on the screen](#jarvis-on-the-screen)
 - [Asking by voice](#asking-by-voice)
 - [Choosing the model](#choosing-the-model)
 - [Related work](#related-work)
@@ -32,7 +32,7 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 - A **research screen**: a page on the contributor's own computer that follows five steps, from finding a task to reading findings, with an answer panel beside it.
 - Six read-only tools: `list_projects`, `open_tasks`, `read_task`, `prs_to_review`, `latest_research`, `design_guide`.
 - A **model test** of 18 questions: 10 that need one specific tool, 4 **negative controls** that need no tool, and 4 that ask for something the assistant is not able to do.
-- A **side window** that stays above other windows, listens, answers aloud, and can look at a shared screen when a question is asked.
+- **Jarvis on the screen** (Windows): it listens without a button, answers aloud, and circles the thing it is talking about.
 - Typed questions through `ultron ask` and `ultron chat`.
 
 **Not implemented**
@@ -94,7 +94,7 @@ In `mcp-servers.json`, set `"command"` to the full path of `.venv\Scripts\python
 ```powershell
 uv venv
 uv pip install . git+https://github.com/Station-House/stationhouse-cli
-.venv\Scripts\python -m stationhouse_jarvis.app --model qwen3.5:4b
+.venv\Scripts\python -m stationhouse_jarvis.app --guide-only --model qwen3.5:4b
 ```
 
 This opens `http://127.0.0.1:8737`. The page can be reached only from the same computer.
@@ -117,20 +117,37 @@ uv pip install ".[voice]"
 
 ---
 
-## The side window
+## Jarvis on the screen
 
-The command above also opens Jarvis in a narrow window at the right edge of the screen. Add `--side-only` to open it without the research screen.
+```powershell
+uv pip install ".[voice]"
+.venv\Scripts\python -m stationhouse_jarvis.app --model qwen3.5:4b
+```
 
-- **Talk to Jarvis** starts a spoken conversation. Jarvis answers after a short pause in speech, then listens again. **Stop** interrupts an answer.
-- **Show my screen** lets Jarvis see a window or the whole screen, chosen in the browser's own dialog. One still picture is taken each time a question is asked, and the last one is shown in the window.
+There is no window and no button. A small light at the top of the screen shows that Jarvis is on. Someone speaks, the edges of the screen glow while Jarvis listens and thinks, and the answer is spoken and shown under the light. When the answer is about something on the screen, Jarvis moves its own pointer there and draws a circle around it. The drawing lets every click through to the app below.
+
+| To do this | Say or press |
+| --- | --- |
+| Ask something | Just say it |
+| Cut off an answer | **Ctrl+Alt+J** |
+| Turn the microphone off or on | **Ctrl+Alt+J** when Jarvis is quiet, or say "stop listening" to turn it off |
+| Clear the screen | "Never mind" |
+| Open the research screen | "Open the guide" |
+| Close Jarvis | "Goodbye Jarvis" |
 
 | Part | How it works |
 | --- | --- |
-| Hearing | `faster-whisper` when the optional speech model is installed, otherwise the browser's own speech model, only if it runs on the computer. |
-| Seeing | The text reader built into Windows turns the picture into words. The picture itself goes to the model only when few words are found, or when **Look at pictures and charts too** is ticked, because that is slower. |
-| Speaking | A voice installed on the computer, one sentence at a time. |
+| Hearing | The microphone stays open while the light is on. Sound is held in memory, turned into words by `faster-whisper`, and dropped. Jarvis stops listening while another app, such as a call, uses the microphone. |
+| Seeing | One picture of the main screen is taken after each question, read by the text reader built into Windows, and deleted. The picture itself goes to the model only when the screen has little text. |
+| Pointing | The model names a numbered line of the text it was given, and Jarvis circles that line. |
+| Speaking | A voice installed with Windows. |
 
-Pictures, recordings and answers stay on the computer. Anything visible on a shared screen, including private messages, is read when a question is asked, so sharing one window is safer than sharing the whole screen. Jarvis can look and talk but cannot click or type.
+Sound, pictures and answers stay on the computer. Limits:
+
+- Everything visible on the main screen is read when a question is asked, including private messages.
+- Anyone near the microphone can be heard. The model is told to ignore talk that is meant for someone else, but it can get this wrong. Pause Jarvis when other people have not agreed to it.
+- It can circle text, not pictures or icons without words.
+- It looks, points and talks. It cannot click or type.
 
 ---
 
