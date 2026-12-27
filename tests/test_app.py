@@ -141,3 +141,14 @@ def test_latest_update_has_its_date_and_no_repeated_title(monkeypatch):
     monkeypatch.setattr(platform, "_project", lambda p: p)
     monkeypatch.setattr(platform, "run", lambda *a, **k: {"update": {"title": "Done", "text": "Done\n\nMore.", "postedAt": "2026-12-23T10:00:00Z"}})
     assert platform.latest_update("p")["update"] == {"title": "Done", "text": "More.", "status": None, "date": "2026-12-23"}
+
+
+def test_side_window_opens_the_browser_as_a_small_window(monkeypatch):
+    ran = []
+    monkeypatch.setattr(app.screen, "browser", lambda: "chrome")
+    monkeypatch.setattr(app.screen, "_dock", lambda: True)
+    monkeypatch.setattr(app.screen.subprocess, "Popen", lambda args, **k: ran.append(args))
+    assert app.screen.open_side_window("http://127.0.0.1:1/side")
+    assert ran[0][:2] == ["chrome", "--app=http://127.0.0.1:1/side"]
+    monkeypatch.setattr(app.screen, "browser", lambda: None)
+    assert not app.screen.open_side_window("x")

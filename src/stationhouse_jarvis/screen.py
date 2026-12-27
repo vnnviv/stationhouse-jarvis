@@ -68,11 +68,11 @@ def browser() -> str | None:
 
 def open_side_window(url: str) -> bool:
     """Open Jarvis in a small window of its own. On Windows it's then kept at the right edge, above other windows."""
-    browser = browser()
-    if not browser:
+    exe = browser()
+    if not exe:
         return False
     try:
-        subprocess.Popen([browser, f"--app={url}", "--window-size=390,860"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen([exe, f"--app={url}", "--window-size=390,860"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as e:
         print(f"the side window didn't open: {e}", file=sys.stderr)
         return False
