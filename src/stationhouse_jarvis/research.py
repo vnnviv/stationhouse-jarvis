@@ -343,7 +343,7 @@ class Session:
         asks, searches = [], []
         try:
             got = self.jarvis.choose([{"role": "system", "content": ASK}, {"role": "user", "content": question}], form, 110)
-            asks = [" ".join(str(q).split()) for q in got.get("questions") or [] if str(q).strip().endswith("?")]
+            asks = [re.sub(r"^(what do you mean by .+?),? (?:for|to) you\?$", r"\1?", " ".join(str(q).split()), flags=re.I) for q in got.get("questions") or [] if str(q).strip().endswith("?")]
             searches = [" ".join(re.sub(r"[^\w\s-]", " ", str(s)).split()) for s in got.get("searches") or []]
         except (OSError, ValueError, AttributeError, platform.StationhouseError) as e:
             print(f"asking back: {type(e).__name__}: {e}", file=sys.stderr)  # their question and the fixed one still work

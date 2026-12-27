@@ -132,6 +132,10 @@ _SUBJECT = re.compile(r"^\W*\[\d{1,3}\]\s*(?=(is|says|shows|means|tells|lists|ex
 _NOTES = re.compile(r"station ?house|task|project|work on|conspiracy|marin|neuron|research", re.I)
 
 
+_FACTS = ((r"\bgpu", r"\bgpus?\b|\bgraphics cards?\b", "whether it needs a graphics card"),
+          (r"\bhow (long|much time|many)\b", _TIME.pattern, "how long it takes"),
+          (r"", r"\b(cod(e|ing)|python|scripts?|program(ming)?|notebooks?|command line|terminal|gpus?)\b", "whether it needs coding"))
+
 EARLY = 6  # quiet pieces of 50 ms before a short command is acted on
 
 
@@ -1410,6 +1414,11 @@ class Companion:
             self.which = self._pick(question)
         if about := self._task(question, wait=8):
             extra += f"<task>\n{about}\n</task>\n"
+            if _NEEDS.search(question) or picked and _HOW_LONG.search(question):  # never a guess: a small model says "no code needed" when the task doesn't mention it
+                self.say(self._what_it_says(question, about), None)
+                self.offered = picked and not self._is_open_page(self.picks[self.which][1])
+                self.history += [{"role": "user", "content": question[:800]}, {"role": "assistant", "content": self._what_it_says(question, about)[:600]}]
+                return self.rest()
         elif m := _NEEDS.search(question):  # a small model likes to guess these, so the words have to be there
             known = " ".join(s[0] for s in lines).lower()
             words = ("code", "coding", "python", "program") if "cod" in m[0].lower() or "program" in m[0].lower() else ("gpu",) if "gpu" in m[0].lower() else ("minute", "hour", " day", "week")
@@ -1425,10 +1434,6 @@ class Companion:
                                       "on it to look at first. Point to it.")
         if picked and about:
             lines = []
-            if _HOW_LONG.search(question):
-                self.say(self._time(about) or "The task doesn't say how long it takes.", None)
-                self.offered = True
-                return self.rest()
             question = ("What would I do in this task, and what would I have at the end?" if _MORE.search(question) else
                         re.sub(r"^About that task: ", "", re.sub(r"\bthe (first|second|other) (one|task)\b", "this task", question, flags=re.I)))
             messages = [{"role": "system", "content": TELL}, {"role": "user", "content": f"<task>\n{about}\n</task>\n\n{question[:800]}"}]
@@ -1440,6 +1445,8 @@ class Companion:
                 if len(said) >= longest:  # a small model starts to ramble
                     return
                 words, box = aim(sentence, lines)
+                if said and said[-1].endswith(",") and not re.match(r"I\b", words):  # the rest of the same sentence
+                    words = words[:1].lower() + words[1:]
                 known = str(messages[-1]["content"]).lower()
                 if any(m[0].lower() not in known for m in _TIME.finditer(words)):  # a length of time that nobody gave
                     continue
@@ -1464,14 +1471,27 @@ class Companion:
             self.say("I don't have an answer for that. Try asking another way.", None)
         if self.added:  # they changed the question: the next answer covers both
             return
-        url = re.sub(r"^https?://|/$", "", self.picks[self.which][1].get("url") or "-") if picked else ""
-        if said and picked and not self.stop.is_set() and url not in self.address:  # they already have it open
+        if said and picked and not self.stop.is_set() and not self._is_open_page(self.picks[self.which][1]):
             self.offered = True
             self.say("Want me to open it?", None)
         self.history += [{"role": "user", "content": question[:800]}, {"role": "assistant", "content": " ".join(said)[:600]}] if said else []
         self.rest()
         if self.stop.is_set():
             self.overlay.send(reply="", unmark=True)
+
+    def _is_open_page(self, t: dict) -> bool:
+        url = re.sub(r"^https?://|/$", "", t.get("url") or "")
+        return bool(url) and url in self.address
+
+    @staticmethod
+    def _what_it_says(question: str, about: str) -> str:
+        """What a task itself says about time, coding or hardware, word for word, or that it doesn't say."""
+        words, what = next((w, name) for asked, w, name in _FACTS if re.search(asked, question, re.I))
+        text = re.sub(r"[*_`]|^#.*$", "", library._without_links(about.split("\n", 1)[-1]), flags=re.M)
+        lines = [s.strip(" -*") for block in text.split("\n") for s in re.split(r"(?<=[.!?])\s+", block) if re.search(words, s, re.I)]
+        if lines:
+            return "The task says: " + " ".join(s if s[-1] in ".!?" else s + "." for s in lines[:2])
+        return f"The task doesn't say {what}. You could ask the project before you take it."
 
     def _plain_answer(self, question: str, about: str, problem: Exception) -> str:
         """What Stationhouse itself says, word for word, for when there is no room to think."""

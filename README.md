@@ -71,10 +71,33 @@ It started as an add-on for [OpenUltron](https://github.com/codeWithNitish01/Ope
 **Not implemented**
 
 - Anything that changes Stationhouse without the contributor. The tools are read-only. On Stationhouse, screen control only points at such buttons, and the contributor presses them. Jarvis does not write design-review answers or incident assessments.
-- A tested choice of model for research sessions. The 18 questions below cover tool choice only, and no measured results exist yet for the quality of a session's answers.
+- A tested choice of model for research sessions. The tests below cover choosing a tool and judging single sentences. No measured results exist yet for whole answers, or for how `gpt-oss-120b` compares.
 - Fine-tuning. Jarvis knows Stationhouse by reading its project pages each time it starts. The language model itself has not been trained on them.
 
-**First results.** `qwen3.5:4b`, tested on Windows 11 on a laptop with 16 GB of memory and no supported graphics card, 18 questions with three tries each:
+**What changed on the `research-session` branch**
+
+- **Research sessions.** One question goes from shaping the idea to quoted evidence, agreement, disagreement, gaps and your own notes. Nothing is saved unless you say so each time.
+- **Offers.** Jarvis suggests one next step by itself, at most every five minutes, and stops after two are not taken.
+- **Answers about a task.** Time, coding and graphics card needs are quoted from the task, or Jarvis says that the task does not say.
+- **Low memory.** When the model cannot load, Jarvis quotes the task or Stationhouse instead of failing. Jarvis also stops the model process from growing as it is used.
+- **Online model.** Optional, with your own key, and off until you turn it on.
+
+**Not tested yet**
+
+- Offers, the memory fix and the online model have been tested with stand-ins and on Linux, but not yet by a person on a Windows laptop with a microphone.
+- No real key has been used with the online model.
+- Finding a Stationhouse page in the browser's address bar has only been checked for scrolling and going back, not for offers.
+
+**Judging evidence.** `qwen3.5:4b` read 75 sentences that were written and labelled for this test, one at a time, once each:
+
+| Questions | Answers found | 95% interval | Other sentences let through | 95% interval |
+| --- | --- | --- | --- | --- |
+| 8 that were used to write the instructions | 16 of 19 | 62% to 94% | 3 of 31 | 3% to 25% |
+| 4 new ones (**held out**) | 10 of 10 | 72% to 100% | 0 of 15 | 0% to 20% |
+
+It was run with Ollama 0.40 on Linux, on the processor only, at about 4 seconds a sentence. The sentences are short and plain. Real abstracts are longer and harder, so real sessions will do worse. An earlier version often dropped sentences that went against what the person expected, and the instructions now rule that out in words. Two of the three answers it still missed were of that kind.
+
+**Choosing a tool.** `qwen3.5:4b`, tested on Windows 11 on a laptop with 16 GB of memory and no supported graphics card, 18 questions with three tries each:
 
 | Kind of question | Passed | 95% interval | Median time per reply |
 | --- | --- | --- | --- |
@@ -256,7 +279,13 @@ The test sends each question three times and never runs a tool. It reports how m
 
 `granite4.2:8b` (5.3 GB) is a third candidate. In [another project's test](https://github.com/oweber3/Jarvis/blob/main/docs/TOOL_MODEL_BENCHMARK.md) of 28 computer-control requests on a 12 GB graphics card, it was correct in 70 of 84 runs, against 64 for a `qwen3.5:9b` setup and 63 for `qwen3.5:4b`. Those requests differ from the ones here, so the result may not carry over.
 
-Limits of this test:
+The evidence test asks one model to judge 75 sentences. It takes about five minutes:
+
+```powershell
+stationhouse-jarvis-bench --evidence qwen3.5:4b
+```
+
+Limits of the tool test:
 
 - It is small. Even 10 of 10 gives an interval of 72% to 100%, so it can rule out a poor model but cannot separate two good ones.
 - It grades the first reply only, not whether the final answer reports the tool's data correctly.

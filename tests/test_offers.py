@@ -193,3 +193,22 @@ def test_when_stationhouse_cannot_be_read_they_hear_what_to_do(monkeypatch, why,
     monkeypatch.setattr(c.library, "read", lambda *a: None)
     c.hear("What's open on Stationhouse?")  # it tries again by itself
     assert "2 tasks are open" in said(desk)[-1]
+
+
+@pytest.mark.parametrize("ask,words", [
+    ("Do I need to know how to code for this?", "The task says: Run the length check script."), ("Do I need a GPU?", "The task doesn't say whether it needs a graphics card."),
+    ("How long does this take?", "The task says: Plan about 2 hours for it.")])
+def test_what_a_task_needs_is_quoted_and_never_guessed(monkeypatch, ask, words):
+    c, desk, model = jarvis("No, you don't.")
+    ready(c, monkeypatch)
+    monkeypatch.setattr(platform, "full_task", lambda p, n: {"task": n, "title": "T", "state": "open", "owners": [],
+                        "description": "## Steps\n- Collect posts.\n- Run the length check script.\n\nPlan about 2 hours for it."})
+    desk.address = PAGE
+    c.hear(ask)
+    assert said(desk)[-1].startswith(words) and not model.sent
+
+
+def test_the_second_half_of_a_sentence_does_not_start_like_a_new_one():
+    c, desk, _ = jarvis("The goal is to build a set, where each post has the same length. I like it.")
+    c.hear("what is the goal here?")
+    assert said(desk) == ["The goal is to build a set,", "where each post has the same length.", "I like it."]
