@@ -174,3 +174,22 @@ def test_without_room_to_think_tasks_are_matched_by_their_words(monkeypatch):
 def test_windows_tells_which_program_is_in_front():
     assert desktop.program(os.getpid()).startswith("python") and desktop.program(0) == ""
     assert desktop.front_page() is None or isinstance(desktop.front_page()[1], str)
+
+
+@pytest.mark.parametrize("why,words", [("The stationhouse command isn't installed. Run: uv", "isn't installed"), ("You are not logged in. Run stationhouse login", "aren't signed in"), ("Timeout", "couldn't reach")])
+def test_when_stationhouse_cannot_be_read_they_hear_what_to_do(monkeypatch, why, words):
+    c, desk, model = jarvis("x.")
+    c.about = "I like maps"
+    c.learned.set()
+
+    def fail():
+        raise platform.StationhouseError(why)
+    monkeypatch.setattr(platform, "projects", fail)
+    c.hear("Suggest a task for me")
+    assert words in said(desk)[-1] and not model.sent
+    monkeypatch.setattr(platform, "projects", lambda: {"items": [{"id": "marin", "title": "Marin"}]})
+    monkeypatch.setattr(platform, "board", lambda p: MARIN)
+    monkeypatch.setattr(platform, "full_task", lambda p, n: {"description": "About maps."})
+    monkeypatch.setattr(c.library, "read", lambda *a: None)
+    c.hear("What's open on Stationhouse?")  # it tries again by itself
+    assert "2 tasks are open" in said(desk)[-1]

@@ -302,6 +302,7 @@ class Companion:
         self.keeping: guides.Interview | None = None  # finished, and waiting for them to say whether to save it
         self.about = self._load("about-me.json").get("said", "")  # what they told Jarvis about themselves, in their words
         self.asking = False  # Jarvis just asked what they like, so the next words are the answer
+        self.trouble = ""  # why Stationhouse couldn't be read
         self.whys: dict = {}  # what each task has you do, in a sentence
         self.picks: list = []  # tasks it suggested: (project id, row)
         self.offers = offers.Offers()  # what it may bring up by itself
@@ -783,8 +784,9 @@ class Companion:
             self.begin(guides.review())
         elif _START.search(text):
             self.begin_walk()
-        elif (_WORK.search(text) or _OPEN_TASKS.search(text)) and self.boards:
-            self.today()
+        elif _WORK.search(text) or _OPEN_TASKS.search(text):
+            if self._reached():
+                self.today()
         else:
             return False
         return True
@@ -928,6 +930,8 @@ class Companion:
             return self.rest()
         self.show("thinking", "Finding tasks that fit you")
         self.learned.wait(30)
+        if not self._reached():
+            return self.rest()
         rows = self._open()
         if not rows:
             self.say("I can't see any open task right now. You could propose your own, and I can help you think it through.", None)
@@ -987,6 +991,20 @@ class Companion:
             self.say("Every part is mentioned here. Now read them closely: would the result still hold with the limits it lists?", None)
         self.overlay.send(marks=marks)
         self.rest()
+
+    def _reached(self) -> bool:
+        """Whether Stationhouse could be read. If not, try once more and say what to do about it."""
+        if self.boards:
+            return True
+        self.show("thinking", "Asking Stationhouse")
+        self._learn()
+        if self.boards:
+            return True
+        why = self.trouble.lower()
+        self.say("I can't read Stationhouse, because its command isn't installed on this computer. The start of my read-me file says how." if "isn't installed" in why else
+                 "You aren't signed in to Stationhouse on this computer. Sign in with its login command, then ask me again." if re.search(r"log ?in|sign(ed)? in|token|unauthori[sz]ed|\b401\b", why) else
+                 "I couldn't reach Stationhouse just now. Check your internet connection, and ask me again in a moment.", None)
+        return False
 
     def _open(self) -> list:
         """Every task they could start and haven't: (project id, row, project name)."""
@@ -1707,7 +1725,7 @@ class Companion:
 
     def _learn(self) -> None:
         """What's open on Stationhouse, kept ready so that a question about it needs no waiting."""
-        read = []
+        read, self.trouble = [], ""
         try:
             parts = []
             for p in platform.projects()["items"]:
@@ -1723,6 +1741,7 @@ class Companion:
                 self.notes = ("What is on Stationhouse today.\n" + "\n".join(parts))[:1800]
         except platform.StationhouseError as e:
             print(f"Stationhouse notes: {e}", file=sys.stderr)
+            self.trouble = str(e)
         finally:
             self.learned.set()
         threading.Thread(target=lambda: [self.library.read(*p) for p in read], daemon=True).start()

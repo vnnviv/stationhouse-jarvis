@@ -46,7 +46,7 @@ FIT = """
 fit: how the sentence relates to <idea>, which is what the person expects. "supports" makes it more likely, "against" makes it less likely, "mixed" does some of both, "background" does neither.
 Judge helps from the question alone: a sentence that goes against the idea can answer the question just as well."""
 SUM_UP = """You explain evidence to someone new to AI research. Use everyday words and short sentences of at most 20 words. <evidence> holds numbered quotes.
-answer: one or two sentences that answer the question itself, each with the numbers of the quotes it rests on. Say only what those quotes say, and write "yes" or "no" only when a quote shows it. Add no reason, purpose or advice of your own.
+answer: one or two short sentences in your own plain words, not a copy of a quote, that answer the question itself, each with the numbers of the quotes it rests on. Say only what those quotes say, and write "yes" or "no" only when a quote shows it. Add no reason, purpose or advice of your own.
 Name what you are talking about, and never write "we". Say how narrow it is, such as "in one small model", when the quote is. Write "may" when the quote only suggests something.
 When a quote gives the thing a special name, use that name and say what it means.
 unsure: why this could be wrong or not apply elsewhere, such as only one model or few examples. Use only what the quotes show. missing: one thing the person would still need to find out.
@@ -120,9 +120,11 @@ def unseen(question: str, sources: list) -> str:
     return " ".join(best) if len(best) > 1 else ""
 
 
-def shortlist(question: str, found: list) -> tuple[list, list]:
-    """The sources that fit best, and their most telling sentences as (source number, sentence), best first."""
+def shortlist(question: str, found: list, also: str = "") -> tuple[list, list]:
+    """The sources that fit best, and their most telling sentences as (source number, sentence), best first.
+    What the person said about their question (`also`) helps to pick sentences, but not sources."""
     want, close = _stem(question), _pairs(question)
+    extra = _stem(main_words(also)) - want
     ranked = []
     empty = _stem(" ".join(_VAGUE))  # "too much" is in no paper
     share = lambda words, body: len((_stem(words) - empty) & body) / max(len(_stem(words) - empty), 1)  # noqa: E731
@@ -130,7 +132,7 @@ def shortlist(question: str, found: list) -> tuple[list, list]:
         if s.get("retracted"):  # never evidence
             continue
         title = _stem(s["title"])
-        scored = sorted(((len(want & _stem(line)) + 1.5 * len(close & _pairs(line)) + bool(_FOUND.search(line)) - bool(_METHOD.search(line)), -i, line)
+        scored = sorted(((len(want & _stem(line)) + 0.5 * len(extra & _stem(line)) + 1.5 * len(close & _pairs(line)) + bool(_FOUND.search(line)) - bool(_METHOD.search(line)), -i, line)
                          for i, line in enumerate(sentences(s["text"]))), reverse=True)
         if not scored:
             continue
@@ -153,6 +155,9 @@ def shortlist(question: str, found: list) -> tuple[list, list]:
         if len(kept) == MOST_SOURCES:
             break
     lines = [(1.5 * rank + n, n, scored[rank][2]) for n, (_, scored) in enumerate(kept) for rank in range(min(3, len(scored))) if rank == 0 or scored[rank][0] >= 1]
+    taken = {line for _, _, line in lines}
+    if len(lines) < MOST_JUDGED:  # there's time for more from the best sources, whose next sentence often gives the reason
+        lines += [(100 + 1.5 * rank + n, n, scored[rank][2]) for n, (_, scored) in enumerate(kept[:3]) for rank in range(1, min(5, len(scored))) if scored[rank][0] >= 0 and scored[rank][2] not in taken]
     return [s for s, _ in kept], [(n, line) for _, n, line in sorted(lines)]  # the best source gives more sentences, and the others still get a turn
 
 
@@ -182,6 +187,8 @@ def checked(raw: dict, quotes: list) -> dict:
         rests = [n for n in dict.fromkeys(part.get("from") or []) if isinstance(n, int) and 1 <= n <= len(quotes)]
         if not text:
             continue
+        if len(text) > 190 and not re.search(r"[.!?]\W*$", text):  # it ran out of room in the middle of a sentence
+            text = text[:max(text.rfind(end) for end in ".!?") + 1] or text.rsplit(" ", 1)[0] + "\u2026"
         if _NOTHING.search(text):
             lacks.append(text)
             continue
@@ -217,11 +224,20 @@ def checked(raw: dict, quotes: list) -> dict:
             limits.append({"text": f"The source goes on: \u201c{cut[1]}\u201d", "from": [n]})
         elif (m := re.search(r"\b(suggests?|may|might|could|provisional|preliminary|appears?|seems?)\b", quote, re.I)) and not re.search(r"\b(suggest|may|might|could|provisional|preliminary|appear|seem|not certain)", told, re.I):
             limits.append({"text": f"The source says \u201c{m[0].lower()}\u201d, so it isn't certain.", "from": [n]})
-    missing = say("missing") or " ".join(lacks)
+    missing, unsure = say("missing") or " ".join(lacks), say("unsure")
+    if re.search(r"\bwrong or\b.*\bnot apply\b", unsure, re.I) and len(unsure.split()) < 12:  # its instructions, said back
+        unsure = ""
+    if re.match(r"(this|it) (only )?(applies|may|might|could|is|was)\b", missing, re.I):  # a doubt, and not a thing to look for
+        missing, unsure = "", unsure or missing
+    if many and re.search(r"\bone (\w+ )?(study|source|paper)\b", unsure, re.I):
+        unsure = ""
     if not answer:  # doubts about an answer that isn't there only confuse
         return {**EMPTY, "loose": loose, "alone": bool(direct) and not many}
-    return {**EMPTY, "answer": answer, "but": limits, "agree": both("agree"), "disagree": both("disagree"),
-            "alone": bool(direct) and not many, "unsure": "" if many and re.search(r"\bone (\w+ )?(study|source|paper)\b", say("unsure"), re.I) else say("unsure"), "missing": missing, "loose": loose}
+    agree, disagree = both("agree"), both("disagree")
+    if re.search(r"\b(while|whereas|but|however|others?|differ\w*|disagree\w*|unlike)\b", agree, re.I):  # a small model likes to put a difference there
+        agree, disagree = "", disagree or agree
+    return {**EMPTY, "answer": answer, "but": limits, "agree": agree, "disagree": disagree,
+            "alone": bool(direct) and not many, "unsure": unsure, "missing": missing, "loose": loose}
 
 
 def tidy(said: str) -> str:
@@ -408,7 +424,7 @@ class Session:
         try:
             idea = next((a["said"] for a in self.asks if a["ask"] == EXPECT), "")
             told = " ".join(a["said"] for a in self.asks if a["ask"] != EXPECT)[:500]
-            sources, lines = shortlist(self.question, self.found)
+            sources, lines = shortlist(self.question, self.found, f"{idea} {told}")
             if not self._set(turn, sources=sources, doing="Reading what they say"):
                 return
             strange = unseen(self.question, sources or self.found)
@@ -505,7 +521,7 @@ class Session:
         except (OSError, ValueError, AttributeError, platform.StationhouseError) as e:
             print(f"a further question: {type(e).__name__}", file=sys.stderr)
             return ""
-        open_ended = re.match(r"(what|which|how|why|who|when|where)\b", words, re.I)  # "Would comparing X help?" is a suggestion
+        open_ended = re.match(r"(what(?! if\b)|which|how|why|who|when|where)\b", words, re.I)  # "Would comparing X help?" is a suggestion
         repeats = len(_stem(words) & _stem(said)) > max(len(_stem(words)) * 0.4, 1)
         if words.endswith("?") and open_ended and not repeats:
             return words

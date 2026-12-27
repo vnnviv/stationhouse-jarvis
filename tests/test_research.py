@@ -386,3 +386,16 @@ def test_one_word_in_two_forms_counts_as_the_same():
              "text": "Longer prompts with eight worked examples raised accuracy on word problems from 55% to 64%."}
     _, lines = research.shortlist("Do longer prompts make language models more accurate?", [paper])
     assert lines and library._words("conspiracy accurate") == library._words("conspiracies accuracy")
+
+
+def test_a_difference_is_not_shown_as_agreement():
+    quotes = [{"source": 0, "quote": "Accuracy of all models dropped with longer prompts."}, {"source": 1, "quote": "Longer prompts raised accuracy on word problems."}]
+    out = research.checked({"answer": [{"text": "Longer prompts changed accuracy.", "from": [1, 2]}], "agree": "Some say longer prompts hurt accuracy, while others say they help.", "disagree": ""}, quotes)
+    assert not out["agree"] and out["disagree"].startswith("Some say")
+
+
+def test_empty_doubts_are_left_out_and_a_misplaced_one_is_moved():
+    quotes = [{"source": 0, "quote": "Accuracy of all models dropped with longer prompts."}]
+    say = {"answer": [{"text": "Accuracy dropped with longer prompts.", "from": [1]}], "unsure": "This could be wrong or not apply elsewhere.", "missing": "This applies to one small model and may not apply elsewhere."}
+    out = research.checked(say, quotes)
+    assert out["unsure"] == say["missing"] and not out["missing"]
