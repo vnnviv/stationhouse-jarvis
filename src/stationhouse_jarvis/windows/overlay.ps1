@@ -77,11 +77,21 @@ $script:boxed = $false
 function Set-Fade($what, $to, $ms = 250) { $what.BeginAnimation($fadeP, (New-Animation $null $to $ms)) }
 function Set-State($name, $text) {
     $colour = @{ listening = '#3CD6B4'; thinking = '#A07CFF'; talking = '#FF9A62'; ready = '#3CD6B4'; paused = '#9A9A9A' }[$name]
+    if ($script:guiding -and $name -ne 'paused') { $colour = $guideColour }
     $core.Color = [Windows.Media.ColorConverter]::ConvertFromString($colour)
     $awake = $name -in 'listening', 'thinking', 'talking'
     Set-Fade $orb $(if ($awake) { 1 } else { .5 })
     if ($text) { $label.Text = $text; Set-Fade $pill 1 } else { Set-Fade $pill 0 }
     foreach ($s in $strips) { Set-Fade $s.FindName('glow') $(if ($awake) { 1 } else { 0 }) 400 }
+}
+# Showing someone around looks different from answering: amber, with its label always in view.
+$guideColour = '#F2B84B'; $script:guiding = $false
+function Set-Guiding($on) {
+    $script:guiding = [bool]$on
+    $c = if ($on) { $guideColour } else { '#3CD6B4' }
+    $brush = New-Object Windows.Media.BrushConverter
+    $box.BorderBrush = $brush.ConvertFromString($c); $box.Background = $brush.ConvertFromString('#26' + $c.Substring(1))
+    $pill.BorderBrush = $brush.ConvertFromString($(if ($on) { $guideColour } else { '#30000000' }))
 }
 function Set-Mark($m) {
     # The same space on every side. A new box fades in where it belongs; an open one glides to the next place.
@@ -114,6 +124,7 @@ $timer.Add_Tick({
             if ($null -eq $line) { $timer.Stop(); [Windows.Threading.Dispatcher]::CurrentDispatcher.InvokeShutdown(); return }
             $script:next = $reader.ReadLineAsync()
             $m = $line | ConvertFrom-Json
+            if ($null -ne $m.guiding) { Set-Guiding $m.guiding }
             if ($m.state) { Set-State $m.state $m.label }
             if ($null -ne $m.reply) { if ($m.reply) { $reply.Text = $m.reply; Set-Fade $bubble 1 150 } else { Set-Fade $bubble 0 } }
             if ($m.mark) { Set-Mark $m.mark }

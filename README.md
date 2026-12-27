@@ -132,8 +132,9 @@ There is no window and no button. A small light at the top of the screen shows t
 | --- | --- |
 | Ask something | Just say it. More words added while Jarvis is thinking change the question |
 | Find something on the screen | "Where is Settings?", "show me the Tasks tab" |
-| See what is open | "What can I work on?" |
-| Be shown where to go | "Walk me through starting a task" |
+| Get tasks that suit them | "Can you suggest a task for me?" Jarvis asks about interests and time once, remembers the answer in `Documents\Stationhouse\.jarvis`, and picks from the tasks that are really open. "Forget what I told you" starts again |
+| See what is open | "What's open on Stationhouse?" |
+| Be shown where to go | "Walk me through starting a task", "show me around" |
 | Plan an experiment aloud | "Help me design an experiment" |
 | Prepare a review | "Help me review this" |
 | Move through a guide | "Next", "back", "undo that", "read that back", "stop" |
@@ -144,6 +145,8 @@ There is no window and no button. A small light at the top of the screen shows t
 | Clear the screen | "Never mind" |
 | Open the research screen | "Open the guide" |
 | Close Jarvis | "Goodbye Jarvis" |
+
+When Jarvis starts, it asks what the person needs. It answers questions by default, in teal. It shows someone around only when asked to, and then the box, the light and a label that says "Showing you around" are amber until the guide ends. A question asked during a guide is answered in teal first.
 
 **Guides** show a checklist at the top right.
 
