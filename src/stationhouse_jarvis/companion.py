@@ -61,7 +61,7 @@ _SPEED = re.compile(r"\b(talk|speak|go|say it|read)\b.*\b(slower|faster)\b|^\W*(
 _MARK = re.compile(r"\[(\d{1,3})\]\s*")
 _WHERE = re.compile(r"^\W*(?:(?:hey |ok(?:ay)? )?jarvis\W+)?(?:where(?:'s| is| are)|show me|point (?:to|at)|find|highlight)\s+(?:the |my |a )?"
                     r"(.{2,50}?)(?:\s+(?:button|link|tab|menu|icon|box))?\W*$", re.I)
-_UNFINISHED = re.compile(r"(\b(and|but|so|because|or|the|a|an|to|um+|uh+|with|of|for|if|then|my|about|is)\W*|,|\u2026|\.\.\.|-)\s*$", re.I)
+_UNFINISHED = re.compile(r"(\b(and|but|so|because|or|the|a|an|to|um+|uh+|with|of|for|if|then|my|about|is)[^\w?!]*|,|\u2026|\.\.\.|-)\s*$", re.I)
 _TASK = re.compile(r"\b(?:task|number)\W{0,3}(\d{1,5})\b", re.I)
 _SUBJECT = re.compile(r"^\W*\[\d{1,3}\]\s*(?=(is|says|shows|means|tells|lists|explains|contains|confirms)\b)")
 _NOTES = re.compile(r"station ?house|task|project|work on|conspiracy|marin|neuron|research", re.I)
@@ -118,10 +118,12 @@ def sentences(pieces):
 
 def _tidy(sentence: str) -> str:
     """Take the line numbers out, with the words that only introduce them, such as 'at line [12]'."""
-    marks = r"\[\d{1,3}\](?:(?:\s*,)?(?:\s*(?:and|or))?\s*\[\d{1,3}\])*"
+    marks = r"\[\d{1,3}\](?:(?:\s*,)?(?:\s*(?:and|or))?\s*\[\d{1,3}\])*(?:\s+(?:of|on)\s+(?:the|your)\s+screen)?"
+    sentence = re.sub(r"\blook\s+at\s+(?:the\s+)?lines?\s+" + marks, "look here", sentence, flags=re.I)
     text = re.sub(r"\s*\b(?:at|on|in|see)\s+(?:the\s+)?lines?\s+" + marks, "", sentence, flags=re.I)
     text = re.sub(r"\b(?:the\s+)?lines?\s+(?:marked\s+(?:with\s+)?|numbered\s+)?" + marks, "this", text, flags=re.I)
-    return re.sub(r"\s+([,.!?])", r"\1", _MARK.sub("", text))
+    text = re.sub(r"\s+([,.!?])", r"\1", _MARK.sub("", text)).strip()
+    return text[:1].upper() + text[1:]
 
 
 def aim(sentence: str, lines: list) -> tuple[str, dict | None]:

@@ -413,7 +413,7 @@ def test_an_unfinished_sentence_gets_time_to_go_on():
     threading.Timer(.1, lambda: (setattr(c, "added", "the second one"), c.stop.set())).start()
     assert c._more(3) is True
     assert companion._UNFINISHED.search("Can you explain the") and companion._UNFINISHED.search("I want to...")
-    assert not companion._UNFINISHED.search("Can you explain this?")
+    assert not companion._UNFINISHED.search("Can you explain this?") and not companion._UNFINISHED.search("What does this ask for?")
 
 
 def test_line_numbers_are_never_spoken():
@@ -421,6 +421,8 @@ def test_line_numbers_are_never_spoken():
     assert companion.aim("Look at the lines marked with [1], [2], and [3].", lines)[0] == "Look at this."
     assert companion.aim("It has 74 tasks, listed at line [2].", lines)[0] == "It has 74 tasks, listed."
     assert companion.aim("[2] Open Tasks.", lines)[0] == "Open Tasks."
+    assert companion.aim("You can look at line 2 of the screen to see more.", lines)[0] == "You can look here to see more."
+    assert companion.aim("Line 2 starts a task.", lines)[0] == "This starts a task."
     assert companion.aim("You can see it on line 2.", lines) == ("You can see it.", {"x": 0, "y": 0, "w": 0.1, "h": 0.1})
 
 
