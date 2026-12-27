@@ -8,7 +8,7 @@ import pytest
 
 from stationhouse_jarvis import app, library, platform, research, web_sources
 from test_app import call
-from test_companion import HOME, home, jarvis, said  # noqa: F401
+from test_companion import HOME, home, jarvis, rows, said  # noqa: F401
 
 QUESTION = "Does steering one neuron change what a language model says about conspiracies?"
 PAPER = {"where": "Paper", "title": "Steering single neurons in language models", "url": "https://arxiv.org/abs/1", "date": "2026", "about": "may not be peer reviewed",
@@ -331,13 +331,14 @@ def test_a_whole_session_by_voice(talk):
     c.hear("I have a research question")
     assert "What's your question" in said(desk)[-1]
     c.hear(QUESTION)
-    assert opened[-1].endswith("/#/research") and "Which kind of model" in said(desk)[-1]
+    assert not opened and "Which kind of model" in said(desk)[-1]
     c.hear("I don't know")
     assert said(desk)[-1] == research.EXPECT
     c.hear("I think it does because the neuron is about evil")
     assert "public web" in said(desk)[-1] and "steering neuron" in said(desk)[-1] and s.step == "asking"
     c.hear("Yes")
-    assert s.step == "ready" and s.web and "One neuron can change" in " ".join(said(desk)) and "What do you think" in said(desk)[-1]
+    assert s.step == "ready" and s.web and "One neuron can change" in " ".join(said(desk)) and "Now it's your turn" in said(desk)[-1]
+    assert any("You don't need to do anything yet" in w for w in said(desk))
     c.hear("Um, I would compare it with random neurons")
     assert [n["text"] for n in s.notes] == ["I would compare it with random neurons"] and said(desk)[-1] == "What would change your mind?"
     c.hear("show me quote one")
@@ -421,3 +422,46 @@ def test_the_searches_run_side_by_side_and_keep_their_order(session, monkeypatch
     session.start(QUESTION)
     out = session.look(True, ["first", "second"], wait=True)
     assert out["trouble"] == ["first", "second"] and [s["url"][-6:] for s in session.found] == ["/first", "second"] and not out["error"]
+
+
+def test_the_page_opens_only_when_asked_for(talk):
+    c, _, opened, s = talk
+    s.start(QUESTION)
+    c.following = True
+    c.hear("open the research page")
+    assert opened == ["http://guide/#/research"] and s.step == "asking" and not s.asks[0]["said"]
+
+
+def test_the_quotes_can_be_gone_through_by_voice(talk):
+    c, desk, opened, s = talk
+    s.start(QUESTION)
+    c.following = True
+    c.look_up(True)
+    s.sources = [{"where": "OpenAlex", "title": "A study", "url": "https://example.org/a"}, {"where": "Wikipedia", "title": "Neuron", "url": "https://example.org/b"}]
+    s.quotes = [{"source": 0, "quote": "It changed.", "direct": True, "fit": "against", "link": "https://example.org/a#x"},
+                {"source": 1, "quote": "Neurons exist.", "direct": False, "fit": "background", "link": "https://example.org/b#x"}]
+    seen = len(said(desk))
+    c.hear("yes please")
+    first = said(desk)[seen:]
+    assert "Quote 1 of 2, from OpenAlex: A study." in first and "\u201cIt changed.\u201d" in first and any("against what you expected" in w for w in first)
+    assert [i[1] for i in rows(desk)] == ["now", "todo"] and not s.notes
+    c.hear("open it")
+    assert opened[-1] == "https://example.org/a#x"
+    c.hear("I think they tested a different kind of model")
+    assert len(s.notes) == 1
+    c.hear("next")
+    assert "\u201cNeurons exist.\u201d" in said(desk) and any("don't think it answers you" in w for w in said(desk))
+    c.hear("next")
+    assert "the part only you can do" in said(desk)[-1]
+    c.hear("go back")
+    assert c.quote == 1
+    c.hear("read quote one")
+    assert c.quote == 0 and len(s.notes) == 1
+    c.hear("say that again")
+    assert c.quote == 0 and len(s.notes) == 1
+
+
+def test_a_place_that_could_not_be_searched_is_named_aloud(talk):
+    c, _, _, s = talk
+    s.step, s.trouble, s.result = "ready", ["Marginalia: it is busy.", "Marginalia: it is busy."], {}
+    assert "I couldn't search Marginalia this time." in c.summary()

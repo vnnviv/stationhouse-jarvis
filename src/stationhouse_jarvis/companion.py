@@ -109,6 +109,10 @@ _RESEARCH = re.compile(r"^\W*(?:(?:hey |ok(?:ay)? )?jarvis\W+)?(?:(?:can|could|w
                        r"(?:(?:do (?:some |a bit of )?research|research|look into|investigate)(?: (?:on|into|about))?|start (?:a |some )?(?:new )?research(?: session)?(?: (?:on|into|about))?|"
                        r"i have a (?:new )?research question|(?:my|the) research question is)\b\W*(?P<q>.*)$", re.I | re.S)
 _NOT_YET = re.compile(r"\b(don'?t know|no idea|not sure|skip|nothing|pass|next)\b", re.I)
+_RESEARCH_PAGE = re.compile(_POLITE + r"(?:open|show(?: me)?|go to|bring up)\b.*\bresearch (?:page|screen)\W*$", re.I)
+_THIS_SOURCE = re.compile(_POLITE + r"(?:open|show(?: me)?|take me to) (?:it|this|that|(?:the|its|this|that) (?:source|page|paper|article|quote))(?: please)?\W*$", re.I)
+_REPEAT = re.compile(_POLITE + r"(?:(?:say|read) (?:it|this|that|(?:the|this|that) quote)(?: (?:once more|again))?|repeat(?: (?:it|this|that))?|again|once more)(?: please)?\W*$", re.I)
+_QUOTES = re.compile(_POLITE + r"(?:read|hear|go through|show)(?: me)?(?: all)?(?: of)? (?:the |them|those )(?:quotes?|sources?|evidence)?\W*$", re.I)
 _SETUP = re.compile(r"\b(set ?up|get|download|install|finish) (your|jarvis'?s?) (own )?(ai|a\.i\.|model|brain)\b", re.I)
 _NO = re.compile(r"^\W*(no|nope|nah|don'?t|do not|leave it|not now|discard)\b", re.I)
 _ONLY = re.compile(r"\b(only|just) stationhouse\b|\bstationhouse only\b", re.I)
@@ -308,6 +312,7 @@ class Companion:
         self.session = getattr(jarvis, "research", None)  # shared with the page
         self.library = self.session.shelf if self.session else library.Library()
         self.waiting = ""  # what the next words answer: a question, the web, or saving
+        self.quote = -1  # which quote they are going through
         self.skipped: set = set()  # questions they passed on in this session
         self.left = -1  # the session they stopped talking to
         self.following = False  # whether spoken words belong to the research session
@@ -354,6 +359,8 @@ class Companion:
         if self.aside:
             return "Answering you"
         if self.researching:
+            if self.session.step == "ready" and 0 <= self.quote < len(self.session.quotes):
+                return f"Quote {self.quote + 1} of {len(self.session.quotes)} \u00b7 say next to go on"
             return "Research session \u00b7 say finish to end"
         if self.walk:
             return f"Showing you around \u00b7 step {max(self.walk.at, 0) + 1} of {len(self.walk.steps)} \u00b7 say stop to leave"
@@ -1275,6 +1282,11 @@ class Companion:
         s = self.session
         if s is None:
             return False
+        if _RESEARCH_PAGE.match(text):
+            webbrowser.open(self.guide_url.rstrip("/") + "/#/research")
+            self.say("Here it is. It shows the same session, so you can keep talking to me.", None)
+            self.rest()
+            return True
         if self.waiting == "question":
             self.waiting = ""
             self.ask_back(text)
@@ -1297,15 +1309,17 @@ class Companion:
             self.waiting = ""
             if _NO.match(text):
                 self.left, self.following = s.turn, False
-                self.say("Okay, nothing is saved. It stays on the page until you start another question or close me." + self._onward(s.question), None)
+                self.overlay.send(unlist=True)
+                self.say("Okay, nothing is saved. I'll keep it until you start another question or close me." + self._onward(s.question), None)
             elif re.match(r"\W*(yes|yeah|yep|sure|ok(ay)?|please|save|go ahead)\b", text, re.I):
                 try:
                     s.save()
                     self.left, self.following = s.turn, False
+                    self.overlay.send(unlist=True)
                     self.say("Saved in Documents, Stationhouse, Research." + self._onward(s.question), None)
                 except OSError as e:
                     print(f"saving: {e}", file=sys.stderr)
-                    self.say("I couldn't write the file. Your notes are still on the page.", None)
+                    self.say("I couldn't write the file. Your notes are still here, so try again.", None)
             else:
                 self.waiting = "save"
                 self.say("Shall I save it? Say yes or no.", None)
@@ -1320,8 +1334,26 @@ class Companion:
             return self._before_looking(text)
         if s.step != "ready":
             return False
+        if self.waiting == "quotes":
+            self.waiting = ""
+            if _YES.match(text):
+                self.read_quote(0)
+                return True
+            if _NO.match(text) and len(text.split()) < 5:
+                self.say("Okay. What do you think so far? Just talk, and I'll note it in your words.", None)
+                self.rest()
+                return True
+        if s.quotes and (_NEXT.match(text) or _BACK.match(text) or _QUOTES.match(text) or self.quote >= 0 and _REPEAT.match(text)):
+            at, last = min(self.quote, len(s.quotes)), len(s.quotes)
+            self.read_quote(0 if _QUOTES.match(text) else min(at + 1, last) if _NEXT.match(text) else max(at - 1, 0) if _BACK.match(text) else min(at, last - 1))
+            return True
+        if 0 <= self.quote < len(s.quotes) and _THIS_SOURCE.match(text):
+            text = f"open quote {self.quote + 1}"
         if m := _SOURCE.search(text):
             n = _NUMBERS.get(m[1].lower()) or int(m[1]) if m[1].lower() in _NUMBERS or m[1].isdigit() else 0
+            if 0 < n <= len(s.quotes) and re.match(r"\W*read\b", text, re.I):
+                self.read_quote(n - 1)
+                return True
             if 0 < n <= len(s.quotes):
                 webbrowser.open(s.quotes[n - 1]["link"])
                 self.say(f"Here's the page for quote {n}. Your browser marks the sentence when it can find it.", None)
@@ -1358,11 +1390,10 @@ class Companion:
         return True
 
     def ask_back(self, question: str) -> None:
-        """Start a session: open its page and ask what only they can answer."""
+        """Start a session by asking what only they can answer. The page opens only when they ask for it."""
         self.close()
         self.show("thinking", "Thinking of what to ask you")
-        self.skipped, self.following, self.waiting = set(), True, ""
-        webbrowser.open(self.guide_url.rstrip("/") + "/#/research")
+        self.skipped, self.following, self.waiting, self.quote = set(), True, "", -1
         s = self.session
         s.start(question)
         self.say(f"Good. A few questions first, and you can skip any. {s.asks[0]['ask']}", None)
@@ -1399,43 +1430,70 @@ class Companion:
         return True
 
     def look_up(self, web: bool, searches: list | None = None) -> None:
-        """Search, then say what came back, and hand the thinking to them."""
-        s, self.waiting = self.session, ""
+        """Search and say what is going on meanwhile, then what came back, and hand the thinking to them."""
+        s, self.waiting, self.quote = self.session, "", -1
+        self.overlay.send(unlist=True)
         self.show("thinking", "Searching")
         s.look(web, searches)
-        turn, shown = s.turn, ""
+        turn, shown, told = s.turn, "", False
+        self.say(f"I'm searching {'Stationhouse and the web' if web else 'Stationhouse'} now. You don't need to do anything yet.", None)
         until = time.monotonic() + 300
         while s.step == "looking" and s.turn == turn and not self.stop.is_set() and time.monotonic() < until:
             if s.doing != shown:
                 shown = s.doing
                 self.show("thinking", shown)
+                if s.sources and not told:
+                    told = True
+                    self.say(f"I found {len(s.sources)} {'source' if len(s.sources) == 1 else 'sources'} that could help. Now I'm checking which sentences really answer you. This can take a minute or two.", None)
+                    self.show("thinking", s.doing or shown)
             time.sleep(0.2)
         if self.stop.is_set() or s.step != "ready":
             return self.rest()
         self.say_all((words, None) for words in self.summary())
+        if s.quotes and not self.stop.is_set():
+            self.waiting = "quotes"
         self.rest()
 
     def summary(self) -> list:
-        """What the search found, for speaking. Each part says where it comes from."""
+        """What the search found, for speaking. Each part says where it comes from, and the last one is their turn."""
         s = self.session
+        r, n = s.result or {}, len(s.quotes)
+        turn = f"Now it's your turn. Shall I read you {'the quote' if n == 1 else f'the {n} quotes, one at a time'}? Or just tell me what you think, and I'll note it in your words."
         if s.error:
-            return [s.error]
-        r = s.result or {}
+            return [s.error.replace("listed below", "on the research page"), *([turn] if n else ["Say, open the research page, to see them."] if s.sources else [])]
         if r.get("unseen"):
             return [f"No source I found mentions {r['unseen']}, so I can't answer this. Check the name, or try another one. What do you know about it so far?"]
-        if not s.quotes:
-            return ["I didn't find anything that answers this. That can mean nobody has written about it, or that other search words would work better. Which words would you try?"]
+        missed = [f"I couldn't search {' or '.join(dict.fromkeys(t.split(':')[0] for t in s.trouble))} this time."] if s.trouble else []
+        if not n:
+            return ["I didn't find anything that answers this. That can mean nobody has written about it, or that other search words would work better.", *missed, "Which words would you try?"]
         if r.get("near"):
-            return ["Nothing I found answers this directly. The closest lines are on the page. What would you search for next, or what do you think so far?"]
-        out = [p["text"] for p in r.get("answer", [])] or [f"I found {len(s.quotes)} sentences about it, but no clear answer."]
+            return ["Nothing I found answers this directly, but something comes close.", *missed, turn]
+        out = [p["text"] for p in r.get("answer", [])] or [f"I found {n} {'sentence' if n == 1 else 'sentences'} about it, but no clear answer."]
         out += [f"But {p['text'][0].lower()}{p['text'][1:]}" for p in r.get("but", [])[:1]]
         if against := sum(q["fit"] == "against" for q in s.quotes):
             out.append(f"{against} of the quotes {'goes' if against == 1 else 'go'} against what you expected.")
         out.append(f"The sources differ. {r['disagree']}" if r.get("disagree") else "That rests on one source, so treat it carefully." if r.get("alone") else "")
-        if s.trouble:
-            out.append("Some places couldn't be searched. The page says which.")
-        out.append("The exact quotes are on the page. What do you think? Just talk, and I'll note it in your words.")
-        return [p for p in out if p]
+        return [p for p in [*out, *missed, turn] if p]
+
+    def read_quote(self, n: int) -> None:
+        """Read one quote word for word, say what to look at in it, and leave the judging to them."""
+        s, self.waiting, first = self.session, "", self.quote < 0
+        self.quote = n
+        self.overlay.send(list={"title": "What sources say", "items": [
+            [f"{s.sources[q['source']]['where']}: {short(s.sources[q['source']]['title'])}", "done" if i < n else "now" if i == n else "todo"] for i, q in enumerate(s.quotes)]})
+        if n >= len(s.quotes):
+            self.say("That's all of them. Now the part only you can do. What's your answer to your question, and how sure are you? When you're done, say finish.", None)
+            return self.rest()
+        q = s.quotes[n]
+        source = s.sources[q["source"]]
+        look = ("This one is close, but I don't think it answers you. Is it about the same thing as your question?" if not q["direct"] else
+                {"against": "It seems to go against what you expected. Look at what was tested. Is it the same thing you meant?",
+                 "supports": "It seems to fit what you expected. Do they show it, or only say it?",
+                 "mixed": "It seems to fit only part of what you expected. Which part?"}.get(q["fit"], "What does that tell you about your question?"))
+        self.say_all((words, None) for words in [
+            f"Quote {n + 1} of {len(s.quotes)}, from {source['where']}: {source['title'].rstrip('.')}.", f"\u201c{q['quote']}\u201d", look,
+            *(["Tell me what you make of it. Or say next, or open it."] if first else [])])
+        self.rest()
 
     def _list(self) -> None:
         g = self.interview or self.walk
