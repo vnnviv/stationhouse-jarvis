@@ -10,9 +10,9 @@
 <a class="skip" href="#main">Skip to content</a>
 <header>
   <div class="brand"><strong>Jarvis</strong><span>your guide to research on Stationhouse</span></div>
+  <nav id="line" aria-label="Research steps"></nav>
   <label class="project">Project <select id="project" aria-label="Project"></select></label>
 </header>
-<nav id="line" aria-label="Research steps"></nav>
 <div class="layout">
   <main id="main" tabindex="-1" aria-live="polite"></main>
   <aside aria-label="Ask Jarvis">
@@ -27,7 +27,7 @@
         <button type="submit" class="main">Ask</button>
       </div>
     </form>
-    <label class="quiet speak"><input type="checkbox" id="aloud" checked> Read answers aloud</label>
+    <label class="quiet speak"><input type="checkbox" role="switch" id="aloud" checked> Read answers aloud</label>
   </aside>
 </div>
 <script src="/app.js"></script>

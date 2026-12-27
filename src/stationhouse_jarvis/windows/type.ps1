@@ -5,19 +5,25 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $xaml = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         Title='Type to Jarvis' WindowStyle='None' AllowsTransparency='True' Background='Transparent' Topmost='True' ShowInTaskbar='False'
-        ResizeMode='NoResize' Width='600' Height='64' WindowStartupLocation='Manual' Opacity='0'>
-  <Border Margin='8' CornerRadius='24' Background='#F215191A' BorderBrush='#3CD6B4' BorderThickness='1.5' Padding='20,0'>
-    <Grid>
-      <TextBlock x:Name='hint' Text='Ask me anything, then press Enter' VerticalAlignment='Center' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='16' Foreground='#8FA39C'/>
-      <TextBox x:Name='text' VerticalAlignment='Center' MaxLength='800' Background='Transparent' BorderThickness='0' Padding='0' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='16' Foreground='White' CaretBrush='#3CD6B4'/>
-    </Grid>
-  </Border>
+        ResizeMode='NoResize' Width='696' Height='112' WindowStartupLocation='Manual' Opacity='0'>
+  <Grid Margin='28'>
+    <Border CornerRadius='28' Background='#F61C1C1E'><Border.Effect><DropShadowEffect BlurRadius='26' ShadowDepth='6' Direction='270' Opacity='.42'/></Border.Effect></Border>  <!-- apart from the words, which a shadow would blur -->
+    <Border CornerRadius='28' BorderBrush='#33FFFFFF' BorderThickness='1' Padding='18,0,24,0'>
+      <DockPanel>
+        <Ellipse Width='20' Height='20' Margin='0,0,14,0' VerticalAlignment='Center'><Ellipse.Fill><RadialGradientBrush GradientOrigin='.35,.3'><GradientStop Color='#E9FFF8' Offset='0'/><GradientStop Color='#3CD6B4' Offset='.45'/><GradientStop Color='#1F5F78' Offset='1'/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+        <Grid>
+          <TextBlock x:Name='hint' Text='Ask me anything, then press Enter' VerticalAlignment='Center' FontFamily='Segoe UI Variable Display, Segoe UI' FontSize='20' Foreground='#98989D'/>
+          <TextBox x:Name='text' VerticalAlignment='Center' MaxLength='800' Background='Transparent' BorderThickness='0' Padding='0' FontFamily='Segoe UI Variable Display, Segoe UI' FontSize='20' Foreground='#F5F5F7' CaretBrush='#3CD6B4'/>
+        </Grid>
+      </DockPanel>
+    </Border>
+  </Grid>
 </Window>
 "@
 function Read-Typed {
     $w = [Windows.Markup.XamlReader]::Parse($xaml)
     $text = $w.FindName('text'); $hint = $w.FindName('hint'); $script:typed = ''; $script:closing = $false
-    $w.Left = ([Windows.SystemParameters]::PrimaryScreenWidth - $w.Width) / 2; $w.Top = 64
+    $w.Left = ([Windows.SystemParameters]::PrimaryScreenWidth - $w.Width) / 2; $w.Top = 44
     $text.Add_TextChanged({ $hint.Visibility = if ($text.Text) { 'Hidden' } else { 'Visible' } })
     $w.Add_PreviewKeyDown({
         if ($_.Key -eq 'Return') { $script:typed = $text.Text; $script:closing = $true; $w.Close() }
@@ -36,29 +42,33 @@ function Read-Typed {
 $card = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         Title='Jarvis is asking' WindowStyle='None' AllowsTransparency='True' Background='Transparent' Topmost='True' ShowInTaskbar='False'
-        ResizeMode='NoResize' Width='480' SizeToContent='Height' WindowStartupLocation='Manual' Opacity='0'>
+        ResizeMode='NoResize' Width='496' SizeToContent='Height' WindowStartupLocation='Manual' Opacity='0'>
   <Window.Resources>
     <Style TargetType='Button'>
       <Setter Property='FontFamily' Value='Segoe UI Variable Text, Segoe UI'/><Setter Property='FontSize' Value='15'/><Setter Property='Cursor' Value='Hand'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
-        <Border x:Name='b' CornerRadius='18' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1.5' Padding='20,8'>
+        <Border x:Name='b' CornerRadius='20' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='2' Padding='20,9'>
           <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
         <ControlTemplate.Triggers>
           <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='White'/></Trigger>
-          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='.85'/></Trigger>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='.88'/></Trigger>
+          <Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Opacity' Value='.7'/></Trigger>
         </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
   </Window.Resources>
-  <Border Margin='8' CornerRadius='24' Background='#F715191A' BorderBrush='#B58CFF' BorderThickness='1.5' Padding='24,20'>
-    <StackPanel>
-      <TextBlock x:Name='title' TextWrapping='Wrap' FontFamily='Segoe UI Variable Display, Segoe UI' FontSize='19' FontWeight='SemiBold' Foreground='White'/>
-      <TextBlock x:Name='detail' TextWrapping='Wrap' Margin='0,10,0,18' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='15' LineHeight='22' Foreground='#D5DDDA'/>
-      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='12'/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Button x:Name='no' Content='Cancel' Background='#22FFFFFF' BorderBrush='#33FFFFFF' Foreground='White'/>
-        <Button x:Name='yes' Grid.Column='2' Background='#B58CFF' BorderBrush='#B58CFF' Foreground='#17111F' FontWeight='SemiBold'/>
-      </Grid>
-    </StackPanel>
-  </Border>
+  <Grid Margin='28'>
+    <Border CornerRadius='26' Background='#F61C1C1E'><Border.Effect><DropShadowEffect BlurRadius='26' ShadowDepth='6' Direction='270' Opacity='.42'/></Border.Effect></Border>  <!-- apart from the words, which a shadow would blur -->
+    <Border CornerRadius='26' BorderBrush='#33FFFFFF' BorderThickness='1' Padding='24,22,24,20'>
+      <StackPanel>
+        <TextBlock x:Name='title' TextWrapping='Wrap' FontFamily='Segoe UI Variable Display, Segoe UI' FontSize='19' FontWeight='SemiBold' Foreground='#F5F5F7'/>
+        <TextBlock x:Name='detail' TextWrapping='Wrap' Margin='0,8,0,20' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='15' LineHeight='22' Foreground='#C7C7CC'/>
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='12'/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Button x:Name='no' Content='Cancel' Background='#3A3A3C' BorderBrush='#3A3A3C' Foreground='#F5F5F7'/>
+          <Button x:Name='yes' Grid.Column='2' Background='#B58CFF' BorderBrush='#B58CFF' Foreground='#17111F' FontWeight='SemiBold'/>
+        </Grid>
+      </StackPanel>
+    </Border>
+  </Grid>
 </Window>
 "@
 function Read-Answer($m) {
