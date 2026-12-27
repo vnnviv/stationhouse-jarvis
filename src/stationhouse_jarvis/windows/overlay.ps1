@@ -37,13 +37,13 @@ $top = New-Layer (($fullW - 680) / 2) 0 680 260 @"
   <Grid x:Name='orb' Width='22' Height='22' Margin='0,8,0,0' Opacity='.5'>
     <Ellipse><Ellipse.Fill><RadialGradientBrush GradientOrigin='.35,.3'><GradientStop Color='#E9FFF8' Offset='0'/><GradientStop x:Name='core' Color='#3CD6B4' Offset='.45'/><GradientStop Color='#1F5F78' Offset='1'/></RadialGradientBrush></Ellipse.Fill></Ellipse>
   </Grid>
-  <Border x:Name='pill' Opacity='0' Margin='0,4,0,0' CornerRadius='13' Background='#F01C1C1E' BorderBrush='#2EFFFFFF' BorderThickness='1' Padding='13,4' HorizontalAlignment='Center'><TextBlock x:Name='label' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='13' FontWeight='SemiBold' Foreground='#F5F5F7'/></Border>
-  <Border x:Name='bubble' Opacity='0' Margin='0,8,0,0' CornerRadius='22' Background='#F01C1C1E' BorderBrush='#2EFFFFFF' BorderThickness='1' Padding='20,12' HorizontalAlignment='Center' MaxWidth='620'><TextBlock x:Name='reply' TextWrapping='Wrap' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='16' LineHeight='23' Foreground='#F5F5F7'/></Border>
+  <Border x:Name='pill' Opacity='0' Margin='0,4,0,0' CornerRadius='13' Background='#F81C1C1E' BorderBrush='#2EFFFFFF' BorderThickness='1' Padding='13,4' HorizontalAlignment='Center'><TextBlock x:Name='label' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='13' FontWeight='SemiBold' Foreground='#F5F5F7'/></Border>
+  <Border x:Name='bubble' Opacity='0' Margin='0,8,0,0' CornerRadius='22' Background='#F81C1C1E' BorderBrush='#2EFFFFFF' BorderThickness='1' Padding='20,12' HorizontalAlignment='Center' MaxWidth='620'><TextBlock x:Name='reply' TextWrapping='Wrap' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='16' LineHeight='23' Foreground='#F5F5F7'/></Border>
 </StackPanel>
 "@
 # The checklist, at the top right.
 $side = New-Layer ($fullW - 316) 84 300 420 @"
-<Border x:Name='card' Opacity='0' VerticalAlignment='Top' CornerRadius='22' Background='#F01C1C1E' BorderBrush='#2EFFFFFF' BorderThickness='1' Padding='18,14'>
+<Border x:Name='card' Opacity='0' VerticalAlignment='Top' CornerRadius='22' Background='#F81C1C1E' BorderBrush='#2EFFFFFF' BorderThickness='1' Padding='18,14'>
   <StackPanel><TextBlock x:Name='title' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='13' FontWeight='SemiBold' Foreground='#A1A1A6' Margin='0,0,0,8' TextTrimming='CharacterEllipsis'/><StackPanel x:Name='rows'/></StackPanel>
 </Border>
 "@

@@ -7,7 +7,7 @@ $xaml = @"
         Title='Type to Jarvis' WindowStyle='None' AllowsTransparency='True' Background='Transparent' Topmost='True' ShowInTaskbar='False'
         ResizeMode='NoResize' Width='696' Height='112' WindowStartupLocation='Manual' Opacity='0'>
   <Grid Margin='28'>
-    <Border CornerRadius='28' Background='#F61C1C1E'><Border.Effect><DropShadowEffect BlurRadius='26' ShadowDepth='6' Direction='270' Opacity='.42'/></Border.Effect></Border>  <!-- apart from the words, which a shadow would blur -->
+    <Border CornerRadius='28' Background='#FA1C1C1E'><Border.Effect><DropShadowEffect BlurRadius='26' ShadowDepth='6' Direction='270' Opacity='.42'/></Border.Effect></Border>  <!-- apart from the words, which a shadow would blur -->
     <Border CornerRadius='28' BorderBrush='#33FFFFFF' BorderThickness='1' Padding='18,0,24,0'>
       <DockPanel>
         <Ellipse Width='20' Height='20' Margin='0,0,14,0' VerticalAlignment='Center'><Ellipse.Fill><RadialGradientBrush GradientOrigin='.35,.3'><GradientStop Color='#E9FFF8' Offset='0'/><GradientStop Color='#3CD6B4' Offset='.45'/><GradientStop Color='#1F5F78' Offset='1'/></RadialGradientBrush></Ellipse.Fill></Ellipse>
@@ -57,7 +57,7 @@ $card = @"
     </Style>
   </Window.Resources>
   <Grid Margin='28'>
-    <Border CornerRadius='26' Background='#F61C1C1E'><Border.Effect><DropShadowEffect BlurRadius='26' ShadowDepth='6' Direction='270' Opacity='.42'/></Border.Effect></Border>  <!-- apart from the words, which a shadow would blur -->
+    <Border CornerRadius='26' Background='#FA1C1C1E'><Border.Effect><DropShadowEffect BlurRadius='26' ShadowDepth='6' Direction='270' Opacity='.42'/></Border.Effect></Border>  <!-- apart from the words, which a shadow would blur -->
     <Border CornerRadius='26' BorderBrush='#33FFFFFF' BorderThickness='1' Padding='24,22,24,20'>
       <StackPanel>
         <TextBlock x:Name='title' TextWrapping='Wrap' FontFamily='Segoe UI Variable Display, Segoe UI' FontSize='19' FontWeight='SemiBold' Foreground='#F5F5F7'/>
