@@ -98,7 +98,25 @@ def wikipedia(words: str, most: int = 3) -> list:
              "about": "background, anyone can edit it", "text": _clean(p.get("extract"))} for p in pages if p.get("extract")]
 
 
-def websites(words: str, most: int = 4) -> list:
+def shared_links(words: str, most: int = 4) -> list:
+    """Web pages that people shared on Hacker News, such as research blogs."""
+    data = _json("https://hn.algolia.com/api/v1/search", query=words, optionalWords=words, tags="story", hitsPerPage=most * 2)
+    rows = [{"where": "Website", "title": _clean(r.get("title")), "url": r["url"], "date": str(r.get("created_at") or "")[:4], "about": urllib.parse.urlsplit(r["url"]).hostname or "", "text": ""}
+            for r in data.get("hits") or [] if str(r.get("url") or "").startswith("https://") and not r["url"].lower().endswith(".pdf")]
+    return rows[:most]
+
+
+def websites(words: str) -> list:
+    """The independent search engine first, and shared links when it is busy."""
+    try:
+        if found := marginalia(words):
+            return found
+    except WebError as e:
+        print(f"Marginalia: {e}", file=sys.stderr)
+    return shared_links(words)
+
+
+def marginalia(words: str, most: int = 4) -> list:
     """Independent websites, from Marginalia, an open-source search engine. Its shared key is often busy, so a free one can be set."""
     data = _json("https://api2.marginalia-search.com/search", query=words, count=most, dc=1, headers={"API-Key": os.environ.get("MARGINALIA_KEY") or "public"})
     return [{"where": "Website", "title": _clean(r.get("title")) or r["url"], "url": r["url"], "date": "", "about": urllib.parse.urlsplit(r["url"]).hostname or "",
@@ -149,6 +167,7 @@ def page(url: str) -> dict:
         reader.feed(body)
         reader.close()
         name, text = " ".join(reader.name.split()), "".join(reader.out)
+    text = re.sub(r"\[(\d+|citation needed)\]", "", text)  # footnote marks
     lines = [" ".join(line.split()) for line in text.splitlines()]
     text = "\n".join(line for line in lines if len(line.split()) > 5)  # shorter ones are mostly menus
     if len(text) < 200:
@@ -174,8 +193,8 @@ def look(words: str) -> tuple[list, list]:
                 print(f"{name}: {type(e).__name__}: {e}", file=sys.stderr)
                 trouble.append(f"{name}: it sent an answer I can't read.")
                 continue
-            found += got
-        sites = [r for r in found if r["where"] == "Website"][:2]  # a search result shows a line or two, so read the page
+            found += [{**r, "for": words} for r in got]
+        sites = [r for r in found if r["where"] == "Website"][:3]  # a search result shows a line or two, so read the page
         for r, job in [(r, pool.submit(page, r["url"])) for r in sites]:
             try:
                 r["text"] = job.result()["text"]

@@ -1203,6 +1203,8 @@ class Companion:
         r = s.result or {}
         if not s.quotes:
             return ["I didn't find anything that answers this. That can mean nobody has written about it, or that other search words would work better. Which words would you try?"]
+        if r.get("near"):
+            return ["Nothing I found answers this directly. The closest lines are on the page. What would you search for next, or what do you think so far?"]
         out = [p["text"] for p in r.get("answer", [])] or [f"I found {len(s.quotes)} sentences about it, but no clear answer."]
         if against := sum(q["fit"] == "against" for q in s.quotes):
             out.append(f"{against} of the quotes {'goes' if against == 1 else 'go'} against what you expected.")

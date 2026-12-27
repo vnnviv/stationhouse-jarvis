@@ -127,26 +127,27 @@ uv pip install ".[voice]"
 The session opens with the research screen, or by saying "I have a research question". Voice and page share one session, so it is possible to switch between them.
 
 1. **A question.** Typed or spoken.
-2. **Questions back.** One or two that only the contributor can answer, and what they expect to find. Any can be skipped.
+2. **Questions back.** One about what they mean, and one about what they expect to find. Any can be skipped.
 3. **Permission to search.** For each question the contributor chooses Stationhouse only, or Stationhouse and the web. The exact search words are shown first and can be changed.
-4. **Evidence.** Up to six sentences, each word for word with its source and link, sorted by whether they fit what the contributor expected. The link asks the browser to highlight the sentence.
+4. **Evidence.** Up to five sentences, each word for word with its source and link, sorted by whether they fit what the contributor expected. The link asks the browser to highlight the sentence.
 5. **A short answer** that names the quotes it rests on, where sources agree and differ, why it could be wrong, and what is missing.
-6. **Notes.** The contributor talks or types freely. Jarvis shortens this using only their words, and asks one question to take the thought further. Every note can be edited.
+6. **Notes.** The contributor talks or types freely. Jarvis cuts this into short notes using only their words, and asks one question to take the thought further. Every note can be edited.
 7. **Saving.** Jarvis asks every time. A saved file goes in `Documents\Stationhouse\Research`, with the contributor's words, the quotes and Jarvis's suggestions under separate headings. Nothing is written without a yes.
 
 Some of this is enforced by the program and does not depend on the model:
 
 - The model picks quotes by number, so it cannot reword or invent one.
-- A sentence in the short answer must name a quote, share words with it, and contain no number that is missing from it. Otherwise it is listed as a guess with no source.
-- A shortened note that adds a word, or loses every doubt or a "not", is dropped, and the full words are kept.
+- A sentence in the short answer must name a quote, share words with it, and contain no number that is missing from it. Otherwise it is listed as a guess with no source. A reason that is in no quote is cut off, and advice such as "you should" is not shown as an answer.
+- A note is made by leaving parts out, never by rewording. A part with a doubt or a "not" always stays.
 - Retracted papers are left out. A place that could not be searched is named.
 
 | Where it looks | What it gives |
 | --- | --- |
-| Stationhouse | Project pages, latest updates and findings |
+| Stationhouse | Project pages, latest updates and findings. Reading lists and how-to parts are left out |
 | [OpenAlex](https://openalex.org) | Research papers and preprints, by abstract |
 | [Wikipedia](https://www.wikipedia.org) | Background |
 | [Marginalia](https://marginalia-search.com) | Independent websites. Its shared key is often busy. A personal one can be set as `MARGINALIA_KEY` |
+| [Hacker News search](https://hn.algolia.com/api) | Web pages people shared there, used when Marginalia is busy |
 | A link the contributor adds | One web page. PDFs are not read |
 
 **Limits.** Abstracts are read, not full papers. The checks above catch unsupported numbers and missing sources, but a sentence can still misread its quote. Whether a quote fits an idea is the model's judgment. Quotes should be read in their source before they are relied on.

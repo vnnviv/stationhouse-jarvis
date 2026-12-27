@@ -160,11 +160,11 @@ def pull_requests(project: str) -> dict:
     ])
 
 
-def research(project: str = "") -> dict:
+def research(project: str = "", limit: int = 280) -> dict:
     data = run(("research",), *(("--project", _project(project)) if project else ()))
     out = _listed([
         {"project": c.get("projectTitle"), "kind": c.get("kind"), "date": (c.get("at") or "")[:10],
-         "finding": clip(c.get("hook")), "url": c.get("url")}
+         "finding": clip(c.get("hook"), limit), "url": c.get("url")}
         for c in data.get("cards", [])
     ])
     return {"written": data.get("generatedAt"), **out}

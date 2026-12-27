@@ -25,7 +25,7 @@ class Brain:
 
     def choose(self, messages, form, limit=80):
         self.sent.append(messages)
-        for kind in ("questions", "picks", "answer", "notes", "question"):
+        for kind in ("questions", "picks", "answer", "keep", "question"):
             if kind in form["properties"]:
                 got = self.say[kind]
                 if isinstance(got, Exception):
@@ -34,7 +34,7 @@ class Brain:
 
 
 GOOD = dict(questions={"questions": ["Which kind of model do you mean?"], "searches": ["steering neuron conspiracies language model"]},
-            picks=[{"line": 1, "fit": "supports"}, {"line": 3, "fit": "against"}],
+            picks=[{"line": 1, "says": "it changes", "direct": True, "fit": "supports"}, {"line": 3, "says": "no change", "direct": True, "fit": "against"}],
             answer={"answer": [{"text": "One neuron can change what a model says.", "from": [1, 2]}], "agree": "", "disagree": "They found opposite results.", "unsure": "Few prompts.", "missing": "Larger models."},
             question={"question": "What would change your mind?"})
 
@@ -95,27 +95,55 @@ def test_a_retracted_paper_is_never_evidence():
 def test_the_model_being_off_still_leaves_the_sources(session):
     session.jarvis.say.update(questions=OSError(), picks=OSError())
     out = session.start(QUESTION)
-    assert out["asks"][0]["ask"] == research.EXPECT and out["searches"][0].startswith("Does steering") is False
+    assert out["asks"][0]["ask"] == research.EXPECT and out["searches"] == ["steering neuron language model conspiracies"]
     out = session.look(True, wait=True)
     assert out["sources"] and "isn't answering" in out["error"]
 
 
-@pytest.mark.parametrize("said_,notes,kept", [
-    ("Um, I think random neurons matter.", None, ["I think random neurons matter."]),
-    ("so I guess what I am saying is that the random neurons should be the same size and from the same layer because otherwise it is not a fair test at all you know",
-     ["I guess random neurons should be the same size and same layer", "otherwise it is not a fair test"], 2),
-    ("so I guess what I am saying is that the random neurons should be the same size and from the same layer because otherwise it is not a fair test at all",
-     ["I guess random neurons should be matched for activation"], 1),  # a word they never said
-    ("so I guess what I am saying is that the random neurons should be the same size and from the same layer because otherwise it is not a fair test at all",
-     ["I guess random neurons should be the same size", "it is a fair test"], 1),  # their "not" was lost
-    ("so maybe what I am saying is that the random neurons should be the same size and from the same layer because then we get a fair test of the idea",
-     ["random neurons should be the same size"], 1),  # their doubt was lost
-])
-def test_notes_only_ever_use_their_words(said_, notes, kept):
-    out = research.shorten(Brain(notes=notes), said_)
-    assert out == kept if isinstance(kept, list) else len(out) == kept
-    if kept == 1:
-        assert out[0].lower() == said_.lower()
+SAID = ("so um what I am saying is that maybe the random neurons should be the same size. Those two groups are not a fair test. "
+        "I had toast this morning. It was good toast with jam. And then I would try two layers.")
+
+
+def test_notes_are_cut_from_their_words_and_never_reworded():
+    assert research.shorten(Brain(keep=[]), "Um, I think random neurons matter.") == ["I think random neurons matter."]
+    every = research.parts(SAID)
+    assert every[0] == "Maybe the random neurons should be the same size." and "fair test" in every[1]
+    assert research.shorten(Brain(keep=[3, 5, 4]), SAID) == every and len(every) == 5  # the parts with a doubt or a "not" stay
+    assert research.shorten(Brain(keep=[1, 2, 5]), SAID) == [every[0], every[1], every[4]]
+    assert research.shorten(Brain(keep=[5]), SAID) == every and research.shorten(Brain(keep=OSError()), SAID) == every
+
+
+def test_searches_start_with_the_words_of_the_question(session):
+    assert research.main_words("Does steering a single neuron change what a language model says?") == "steering neuron language model"
+    assert session.start("Why?!")["searches"]
+
+
+def test_an_invented_reason_or_order_is_not_shown_as_an_answer():
+    quotes = [{"source": 0, "quote": "We still need a matching control on non-conspiracy data, because a model trained on cooking posts also reached 51%."}]
+    raw = {"answer": [{"text": "They need a matching control on non-conspiracy data to ensure it doesn't overfit.", "from": [1]}, {"text": "You should compare your model with non-conspiracy data.", "from": [1]},
+                      {"text": "A control is needed because a model trained on cooking posts also reached 51%.", "from": [1]}]}
+    out = research.checked(raw, quotes)
+    assert [a["text"] for a in out["answer"]] == ["They need a matching control on non-conspiracy data.", raw["answer"][2]["text"]] and out["loose"] == [raw["answer"][1]["text"]]
+
+
+def test_related_lines_without_an_answer_are_not_summed_up(session):
+    session.jarvis.say["picks"] = [{"line": 1, "says": "about neurons", "direct": False, "fit": "supports"}, {"line": 2, "says": "Nothing here", "direct": True, "fit": "against"}]
+    session.start(QUESTION)
+    out = session.look(True, wait=True)
+    assert [q["fit"] for q in out["quotes"]] == ["background"] and out["result"]["near"] and not out["result"]["answer"] and len(session.jarvis.sent) == 2
+
+
+def test_reading_lists_are_not_evidence():
+    shelf = library.Library()
+    shelf.add("Marin", "About", "## Reading list\n\nToy models: why one neuron can carry many features.\n\n## Phase 1\n\nWe test whether one neuron can carry many features.")
+    assert [s["title"] for s in shelf.look("can one neuron carry many features")] == ["Marin: Phase 1"]
+
+
+def test_shared_links_step_in_when_the_search_engine_is_busy(monkeypatch):
+    monkeypatch.setattr(web_sources, "marginalia", lambda w: (_ for _ in ()).throw(web_sources.WebError("busy")))
+    data = {"hits": [{"title": "A blog", "url": "https://example.org/b", "created_at": "2026-01-02"}, {"title": "Ask HN", "url": None}, {"title": "p", "url": "https://e.org/a.pdf"}]}
+    monkeypatch.setattr(web_sources, "fetch", lambda *a, **k: ("application/json", json.dumps(data)))
+    assert [r["url"] for r in web_sources.websites("x")] == ["https://example.org/b"]
 
 
 def test_nothing_is_written_until_they_save_and_no_file_is_replaced(session):
@@ -148,7 +176,7 @@ def test_a_page_they_add_is_used_first(session, monkeypatch):
     session.start(QUESTION)
     session.look(False, wait=True)
     monkeypatch.setattr(web_sources, "page", lambda url: {**OTHER, "url": url})
-    session.jarvis.say["picks"] = [{"line": 1, "fit": "background"}]
+    session.jarvis.say["picks"] = [{"line": 1, "says": "x", "direct": False, "fit": "background"}]
     out = session.add_page("https://example.org/a", wait=True)
     assert out["sources"][0]["about"] == "you added this" and out["quotes"]
 
@@ -192,7 +220,7 @@ def test_a_quote_link_points_at_the_sentence():
 def test_stationhouse_findings_link_to_their_own_page(monkeypatch):
     monkeypatch.setattr(platform, "about", lambda p: "# Research question\n\nWhich neurons make the model say conspiracies are true?")
     monkeypatch.setattr(platform, "latest_update", lambda p: {"update": None})
-    monkeypatch.setattr(platform, "research", lambda p: {"items": [{"finding": "One neuron raised conspiracy talk.", "url": "https://stationhouse.ai/marin/r/1", "date": "2026-12-20", "project": "Marin"}]})
+    monkeypatch.setattr(platform, "research", lambda p, n: {"items": [{"finding": "One neuron raised conspiracy talk.", "url": "https://stationhouse.ai/marin/r/1", "date": "2026-12-20", "project": "Marin"}]})
     shelf = library.Library()
     shelf.read("marin", "Marin Atlas")
     got = shelf.look("which neuron causes conspiracy talk")
@@ -234,7 +262,7 @@ def test_a_whole_session_by_voice(talk):
     c.hear("I don't know")
     assert said(desk)[-1] == research.EXPECT
     c.hear("I think it does because the neuron is about evil")
-    assert "public web" in said(desk)[-1] and s.searches[0] in said(desk)[-1] and s.step == "asking"
+    assert "public web" in said(desk)[-1] and "steering neuron" in said(desk)[-1] and s.step == "asking"
     c.hear("Yes")
     assert s.step == "ready" and s.web and "One neuron can change" in " ".join(said(desk)) and "What do you think" in said(desk)[-1]
     c.hear("Um, I would compare it with random neurons")

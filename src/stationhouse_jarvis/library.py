@@ -16,6 +16,9 @@ _COMMON = set("a an and are as at be been but by can could did do does for from 
               "them then there these they this those to up us was we were what when where which who why will with would you your about please tell explain jarvis "
               "stationhouse station house project projects mean means work works".split())
 
+# Parts of a project's page that tell where to go or what to read. They are not evidence for anything.
+_NO_EVIDENCE = re.compile(r"reading|resources|going further|start here|how to contribute|how it runs|links|get involved|questions\?", re.I)
+
 # What people ask in their own words, and the headings that answer it.
 _KINDS = [(re.compile(q, re.I), re.compile(h, re.I)) for q, h in (
     (r"\bwho\b.*\bfor\b", r"who it"),
@@ -41,7 +44,8 @@ def _words(text: str) -> list:
     out = []
     for w in re.findall(r"[a-z0-9]+", text.lower()):
         if w not in _COMMON and len(w) > 1:
-            out.append(re.sub(r"(ies|ing|ed|es|s)$", "", w) if len(w) > 4 else w.rstrip("s") if len(w) == 4 else w)
+            w = re.sub(r"(ies|ing|ed|es|s)$", "", w) if len(w) > 4 else w.rstrip("s") if len(w) == 4 else w
+            out.append(w.rstrip("e") if len(w) > 3 else w)  # so that "tune" finds "tuned"
     return out
 
 
@@ -79,7 +83,7 @@ class Library:
             self.pages.append((project, f"{kind}: {head}" if head else kind, words, Counter(_words(f"{head} {head} {kind} {words}"))))
 
     def _findings(self, title: str, project: str) -> str:
-        cards = [c for c in platform.research(project)["items"] if c["finding"]]
+        cards = [c for c in platform.research(project, 900)["items"] if c["finding"]]
         self.cards += [{**c, "project": title} for c in cards if str(c.get("url", "")).startswith("https://")]
         return "\n\n".join(c["finding"] for c in cards)
 
@@ -105,7 +109,7 @@ class Library:
 
     def look(self, question: str, most: int = 5) -> list:
         """The same passages, as sources with a link. A finding links to its own write-up."""
-        ranked = [r for r in self._ranked(question, "") if r[2] != "Finding"]
+        ranked = [r for r in self._ranked(question, "") if r[2] != "Finding" and not _NO_EVIDENCE.search(r[2])]
         want = set(_words(question))
         cards = sorted(((len(want & set(_words(c["finding"]))), n) for n, c in enumerate(self.cards)), reverse=True)
         found = [{"where": "Stationhouse", "title": f"{self.cards[n]['project']}: finding", "url": self.cards[n]["url"], "date": self.cards[n]["date"], "about": "a finding posted there",

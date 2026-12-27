@@ -121,7 +121,7 @@ function researchPage(first) {
     return [el("h2", {}, "First, what do you think?"), el("p", { className: "quiet" }, "Skip any you like. Your answers help sort the evidence, and they stay in your notes as your own words."), boxes,
       el("section", {}, el("h2", {}, "Where may I look this time?"), el("p", {}, "For a web search, only these words leave your computer. Change them if you like."), el("div", { className: "row words" }, words),
         el("div", { className: "row" }, button("Stationhouse and the web", () => look(true), "main"), button("Stationhouse only", () => look(false))),
-        el("p", { className: "quiet" }, "The web means research papers (OpenAlex), Wikipedia, and an independent search engine (Marginalia)."))];
+        el("p", { className: "quiet" }, "The web means research papers (OpenAlex), Wikipedia, and websites (through Marginalia, or Hacker News when that is busy)."))];
   }
 
   function evidence() {
@@ -130,6 +130,7 @@ function researchPage(first) {
     if (s.error) out.push(el("p", { className: "err" }, s.error));
     if (!s.quotes.length && !s.error) out.push(section("Nothing answers this yet", el("p", {}, "I didn't find a source that says something about your question. Try other search words, or add a page you know. It can also be a real gap that nobody has studied.")));
     if (r.answer.length) out.push(section("Short answer", el("div", { className: "note jarvis" }, r.answer.map((a) => el("p", {}, a.text, " ", cite(a.from))), el("p", { className: "quiet" }, "Written by Jarvis from the quotes below. Check it against them."))));
+    else if (r.near) out.push(section("Nothing answers this directly", el("p", {}, "These are the closest lines I found. Try other search words, or add a page you know. It can also be a real gap that nobody has studied.")));
     else if (s.quotes.length && !s.error) out.push(el("p", {}, "The quotes below are about your question, but I couldn't sum them up in a way they support."));
     const compare = [r.agree && ["Where sources agree", r.agree], r.disagree && ["Where they differ", r.disagree], r.alone && ["Only one source", "There is nothing to compare it with, so treat it carefully."], r.unsure && ["Why it could be wrong", r.unsure], r.missing && ["What's missing", r.missing]].filter(Boolean);
     if (compare.length) out.push(section("How sure is this?", el("p", { className: "quiet" }, "Jarvis's reading of the quotes, which it can get wrong."), el("dl", { className: "compare" }, compare.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))));

@@ -43,6 +43,7 @@ class Jarvis:
         self.model, self.ollama, self.whisper_name = model, ollama.rstrip("/"), whisper
         self._whisper, self._lock = None, threading.Lock()
         self.voice = Voice()
+        self.graphics = False  # whether the private Ollama is ours to start again
         self.listening = False  # the screen companion is hearing them, so the page needs no microphone
         self.research = research.Session(self)
 
@@ -114,7 +115,16 @@ class Jarvis:
         if form:
             body["format"] = form
         req = urllib.request.Request(self.ollama + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=600) as r:
+        try:
+            answer = urllib.request.urlopen(req, timeout=600)
+        except urllib.error.HTTPError:
+            raise
+        except OSError:
+            if not self.graphics or not on_graphics():  # it can be closed by Windows when memory runs out
+                raise
+            print("the model had stopped, so it was started again", file=sys.stderr)
+            answer = urllib.request.urlopen(req, timeout=600)
+        with answer as r:
             for line in r:
                 piece = json.loads(line)
                 if piece.get("error"):
@@ -235,12 +245,12 @@ def handler(jarvis: Jarvis, port: int):
             self._reply(routes[url.path])
 
         def do_POST(self):
+            size = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(size) if 0 < size <= MAX_BODY else b""  # Windows drops the answer when a request is left unread
             if not self._allowed():
                 return
-            size = int(self.headers.get("Content-Length") or 0)
-            if not 0 < size <= MAX_BODY:
+            if not body:
                 return self._json({"error": "That is too large."}, 413)
-            body = self.rfile.read(size)
             if self.path == "/api/check":
                 return self._reply(lambda: check(json.loads(body)))
             if self.path == "/api/session":
@@ -328,7 +338,7 @@ def on_graphics(port: int = 11435) -> str | None:
                                                creationflags=subprocess.CREATE_NO_WINDOW))
     else:
         atexit.register(server.terminate)
-    for _ in range(40):
+    for _ in range(180):  # a busy laptop took 40 seconds
         if up():
             return url
         time.sleep(0.5)
@@ -356,7 +366,8 @@ def main() -> None:
     print(f"The research guide is at {url}  (Ctrl+C to stop)")
     on_screen = sys.platform == "win32" and not a.guide_only
     if a.graphics:
-        jarvis.ollama = on_graphics() or jarvis.ollama
+        if own := on_graphics():
+            jarvis.ollama, jarvis.graphics = own, True
         print(f"The model runs through {jarvis.ollama}")
     if on_screen and not importlib.util.find_spec("faster_whisper"):
         sys.exit('Jarvis needs its speech model to hear you: uv pip install ".[voice]"')
