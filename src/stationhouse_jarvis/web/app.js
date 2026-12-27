@@ -96,6 +96,11 @@ const session = (body) => api("/api/session", body && JSON.stringify(body));
 const FIT = { supports: "Fits what you expected", against: "Goes against what you expected", mixed: "Partly fits", background: "Background", answers: "About your question" };
 let researchTimer = 0, online = null;
 
+function copy(label, text) {
+  const b = button(label, async () => { try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Your browser didn't allow it"; } setTimeout(() => { b.textContent = label; }, 1600); });
+  return b;
+}
+
 function researchPage(first) {
   const root = el("div", { className: "research" }), say = el("p", { role: "status", className: "err" });
   let s = first, shown = "", push = "";
@@ -158,7 +163,7 @@ function researchPage(first) {
     if (compare.length) out.push(section("How sure is this?", el("p", { className: "quiet" }, "Jarvis's reading of the quotes, which it can get wrong."), el("dl", { className: "compare" }, compare.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))));
     if (r.loose?.length) out.push(section("Jarvis's guesses, with no source", el("ul", {}, r.loose.map((t) => el("li", {}, t)))));
     if (s.quotes.length) out.push(section("What the sources say, word for word", el("ol", { className: "quotes" }, s.quotes.map((q, i) => { const src = s.sources[q.source]; return el("li", { id: "quote" + (i + 1), tabIndex: -1 }, el("blockquote", {}, q.quote),
-      el("p", { className: "quiet" }, el("span", { className: "fit " + q.fit }, FIT[q.fit]), ` ${src.where} · ${src.title}${src.date ? " · " + src.date : ""}${src.about ? " · " + src.about : ""}`), el("div", { className: "row" }, link("Read it in the source", q.link, "button"), src.where === "Paper" && s.step === "ready" && button("Later papers that cite it", () => run({ do: "follow", number: q.source, later: true })), src.where === "Paper" && s.step === "ready" && button("Papers it builds on", () => run({ do: "follow", number: q.source, later: false })))); }))));
+      el("p", { className: "quiet" }, el("span", { className: "fit " + q.fit }, FIT[q.fit]), ` ${src.where} · ${src.title}${src.date ? " · " + src.date : ""}${src.about ? " · " + src.about : ""}`), el("div", { className: "row" }, link("Read it in the source", q.link, "button"), copy("Copy the reference", src.cite), src.where === "Paper" && s.step === "ready" && button("Later papers that cite it", () => run({ do: "follow", number: q.source, later: true })), src.where === "Paper" && s.step === "ready" && button("Papers it builds on", () => run({ do: "follow", number: q.source, later: false })))); }))));
     const first = s.quotes[0]?.source, second = s.quotes.find((q) => q.source !== first)?.source ?? s.sources.findIndex((_, i) => i !== first);
     if (s.compared?.rows.length) out.push(section("Side by side, word for word", el("div", { className: "side" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, ""), s.compared.sources.map((n) => el("th", { scope: "col" }, s.sources[n].title)))),
       el("tbody", {}, s.compared.rows.map((r) => el("tr", {}, el("th", { scope: "row" }, r.about), r.quotes.map((t) => el("td", {}, t ? `\u201c${t}\u201d` : el("span", { className: "quiet" }, "The part I read doesn't say"))))))))));
@@ -197,7 +202,7 @@ function researchPage(first) {
       return el("li", {}, t, el("div", { className: "row" }, s.step === "ready" && button("Has someone tried this?", () => run({ do: "tried", idea: n.text }), "plain"), button("Remove", () => run({ do: "write", notes: s.notes.filter((_, j) => j !== i).map((m) => m.text) }), "plain"), n.said && n.said !== n.text && el("details", {}, el("summary", {}, "What you said"), el("p", {}, n.said)))); });
     return el("section", { className: "mine", "aria-label": "My notes" }, el("h2", {}, "My notes"), el("p", { className: "quiet" }, "Only your own words go here. I just shorten them, and you can change anything."),
       rows.length > 0 && el("ul", { className: "notes" }, rows), push && el("p", { className: "push" }, push), box, el("div", { className: "row" }, keep, mic(add(box))),
-      el("div", { className: "saving" }, el("h3", {}, "Save this session?"), s.saved ? el("p", {}, "Saved to ", el("code", {}, s.saved)) : el("p", { className: "quiet" }, "Nothing is saved yet. A file would hold your notes first, then the quotes with their links, then what Jarvis suggested, each under its own heading."),
+      el("div", { className: "saving" }, el("h3", {}, "Save this session?"), s.saved ? el("p", {}, "Saved to ", el("code", {}, s.saved)) : el("p", { className: "quiet" }, "Nothing is saved yet. A file would hold your notes first, then the quotes with their links, then what Jarvis suggested, each under its own heading. The references go in a second file that Zotero and Overleaf can read."),
         el("div", { className: "row" }, !s.saved && button("Save to my Documents", async () => { document.activeElement?.blur(); await run({ do: "save" }); }, "main"), button(s.saved ? "Start a new question" : "Don't save, start over", () => {
           if (s.saved || !s.notes.length && !s.asks.some((a) => a.said) || root.dataset.sure) { delete root.dataset.sure; Object.keys(typed).forEach((k) => delete typed[k]); thought = ""; push = ""; run({ do: "close" }); }
           else { root.dataset.sure = "1"; say.textContent = "This clears your notes. Press it again if you're sure."; }

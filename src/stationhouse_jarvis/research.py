@@ -12,6 +12,7 @@ import datetime
 import re
 import sys
 import threading
+import unicodedata
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -354,6 +355,37 @@ def link(url: str, quote: str) -> str:
     return f"{url}#:~:text={part(words[:6])}" + (f",{part(words[-4:])}" if len(words) > 12 else "")
 
 
+def reference(source: dict) -> str:
+    """A source as one line for a reference list. Only what the source's own record says goes in, and a missing part is left out."""
+    names = source.get("authors") or []
+    who = ", ".join(names[:3]) + (" et al." if len(names) > 3 else "")
+    where = f"https://doi.org/{source['doi']}" if source.get("doi") else source["url"]
+    out = [f"{who} ({source['date']})" if who and source.get("date") else who or (f"({source['date']})" if source.get("date") else ""), source["title"], source.get("venue") or ("" if source["where"] == "Paper" else source["where"]), where]
+    return ". ".join(part.strip().rstrip(".") for part in out if part)
+
+
+def bibtex(sources: list) -> str:
+    """The sources in the form that Zotero, Overleaf and most reference tools read."""
+    plain = lambda s: re.sub(r"([&%$#_])", r"\\\1", re.sub(r"[{}\\]", "", s))  # noqa: E731
+    out, used = [], set()
+    for s in sources:
+        names = s.get("authors") or []
+        last = names[0].split(",")[0].split()[-1] if names and names[0].strip() else s["where"]
+        first = next((w for w in re.findall(r"[^\W_]+", s["title"].lower()) if w not in _SMALL), "source")
+        ascii_only = lambda t: re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", t.lower()))  # noqa: E731
+        key = base = f"{ascii_only(last)}{s.get('date', '')}{ascii_only(first)}" or "source"
+        n = 1
+        while key in used:
+            n += 1
+            key = f"{base}-{n}"
+        used.add(key)
+        parts = {"title": "{" + plain(s["title"]) + "}", "author": " and ".join("{" + plain(a) + "}" if " and " in a else plain(a) for a in names), "year": s.get("date", "") if s["where"] == "Paper" else "",
+                 "journal": plain(s.get("venue", "")), "doi": s.get("doi", ""), "url": s["url"], "note": "" if s["where"] == "Paper" else f"{plain(s['where'])}, read on {datetime.date.today():%Y-%m-%d}"}
+        kind = "article" if parts["journal"] else "misc"
+        out.append(f"@{kind}{{{key},\n" + "".join(f"  {k} = {{{v}}},\n" for k, v in parts.items() if v) + "}")
+    return "\n\n".join(out) + "\n"
+
+
 EMPTY = {"answer": [], "agree": "", "disagree": "", "alone": False, "unsure": "", "missing": "", "loose": [], "near": False, "but": [], "unseen": ""}
 
 
@@ -375,7 +407,7 @@ class Session:
     def state(self) -> dict:
         with self.lock:
             return {k: getattr(self, k) for k in ("step", "question", "asks", "searches", "web", "quotes", "result", "trouble", "doing", "error", "notes", "saved", "followed", "compared", "tried", "changes")} | {
-                "thinks": getattr(self.jarvis, "where", ""), "sources": [{k: s.get(k, "") for k in ("where", "title", "url", "date", "about")} for s in self.sources]}
+                "thinks": getattr(self.jarvis, "where", ""), "sources": [{k: s.get(k, "") for k in ("where", "title", "url", "date", "about")} | {"cite": reference(s)} for s in self.sources]}
 
     def _set(self, turn: int, **what) -> bool:
         """Show progress, unless the person has moved on to something else."""
@@ -764,6 +796,11 @@ class Session:
         return self.state()
 
     # ---- 5. saving, only when they say so
+    def used(self) -> list:
+        """The sources that a saved file quotes from."""
+        with self.lock:
+            return [self.sources[n] for n in dict.fromkeys([q["source"] for q in self.quotes] + ((self.compared or {}).get("sources") or []))]
+
     def text(self) -> str:
         """The session as a file. Whose words are whose is said in every heading."""
         safe = lambda s: re.sub(r"^(\s*)([#>*+-]|\d+[.)])", r"\1\\\2", " ".join(s.split()))  # noqa: E731
@@ -793,6 +830,8 @@ class Session:
         jarvis += [f"- No source for this: {t}" for t in r.get("loose", [])]
         if jarvis:
             out.append("## What Jarvis suggested, not my words and not checked\n\n" + "\n".join(jarvis))
+        if used := self.used():
+            out.append("## References\n\n" + "\n".join(f"- {safe(reference(s))}" for s in used))
         return "\n\n".join(out) + "\n"
 
     def resume(self) -> bool:
@@ -829,6 +868,12 @@ class Session:
                 except FileExistsError:
                     continue
             self.saved = str(path)
+            if used := self.used():
+                try:
+                    with open(path.with_suffix(".bib"), "x", encoding="utf-8") as f:
+                        f.write(bibtex(used))
+                except OSError as e:
+                    print(f"saving the references: {type(e).__name__}", file=sys.stderr)  # they are in the notes too
             self.changes += 1
         return self.state()
 

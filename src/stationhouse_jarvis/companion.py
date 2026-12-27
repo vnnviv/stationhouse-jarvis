@@ -130,6 +130,7 @@ _FOLLOW = re.compile(r"^\W*(?:jarvis\W+)?(?:(?:can|could) you |please )*(?:who|w
                      r"|(?P<before>\b(?:it|this|that|paper) (?:is |was )?(?:builds?|built|based) on\b|\b(?:is|was) (?:it|this|that) (?:built|based) on\b|\bcame before\b|\bearlier (?:papers?|work|stud(?:y|ies)|research)\b|\bdoes (?:it|(?:this|that|the)(?: paper)?) cite\b|\bits references\b))", re.I)
 _TRIED = re.compile(_POLITE + r"(?:(?:(?:has|did|have)|(?:check|see|find out) (?:if|whether)) (?:any(?:one|body)|some(?:one|body)|people|researchers|it|this|that|my idea) (?:else )?(?:has |have |was )?(?:already |ever )?(?:been )?(?:already |ever )?(?:do|did|done|try|tried|test|tested|study|studied)\b"
                     r"(?P<idea>.*?)|(?:is|would) (?:my idea|this(?: idea)?|that|it) (?:be )?(?:new|original|already (?:done|taken)))\W*$", re.I)
+_CITE = re.compile(_POLITE + r"(?:how (?:do|would|should|can) i (?:cite|reference) (?:it|this|that)\b.*|(?:cite|reference) (?:it|this|that)\b.*|who (?:wrote|made|are the authors of) (?:it|this|that)\b.*)\W*$", re.I)
 _COMPARE = re.compile(_POLITE + r"(?:(?:help me )?compare\b.*\b(?:two|both|them|these|those|papers?|sources?|quotes?|studies)\b.*|(?:put|show|see)\b.*\bside by side|"
                       r"(?:how (?:do|are) (?:they|these|those|the two)(?: \w+){0,2} differ\w*|what(?:'s| is) the difference between (?:them|these|those|the two)\b.*))\W*$", re.I)
 _SETUP = re.compile(r"\b(set ?up|get|download|install|finish) (your|jarvis'?s?) (own )?(ai|a\.i\.|model|brain)\b", re.I)
@@ -1339,7 +1340,7 @@ class Companion:
                     s.save()
                     self.left, self.following = s.turn, False
                     self.overlay.send(unlist=True)
-                    self.say("Saved in Documents, Stationhouse, Research." + self._onward(s.question), None)
+                    self.say("Saved in Documents, Stationhouse, Research." + (" The references are next to it, in a file that Zotero and Overleaf can read." if s.used() else "") + self._onward(s.question), None)
                 except OSError as e:
                     print(f"saving: {e}", file=sys.stderr)
                     self.say("I couldn't write the file. Your notes are still here, so try again.", None)
@@ -1391,6 +1392,12 @@ class Companion:
         if _UNDO.match(text):
             s.write([n["text"] for n in s.notes[:-1]])
             self.say("Removed your last note." if s.notes else "Your notes are empty now.", None)
+            self.rest()
+            return True
+        if _CITE.match(text) and (source := self._source_now()):
+            names = source.get("authors") or []
+            who = f"by {', '.join(names[:2])}{' and others' if len(names) > 2 else ''}" if names else "and its record names no author"
+            self.say(f"It's {source['title'].rstrip('.')}, {who}{', from ' + source['date'] if source.get('date') else ''}. On the research page you can copy the reference, and when you save, all of them go in a file next to your notes.", None)
             self.rest()
             return True
         if m := _TRIED.match(text):

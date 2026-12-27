@@ -106,7 +106,7 @@ def _openalex(path: str, **what) -> dict:
 
 
 def _works(**what) -> list:
-    data = _openalex("", select="id,doi,display_name,publication_year,abstract_inverted_index,primary_location,cited_by_count,is_retracted", **what)
+    data = _openalex("", select="id,doi,display_name,publication_year,abstract_inverted_index,primary_location,cited_by_count,is_retracted,authorships", **what)
     out = []
     for w in data.get("results") or []:
         order = sorted((at, word) for word, spots in (w.get("abstract_inverted_index") or {}).items() for at in spots)
@@ -116,7 +116,9 @@ def _works(**what) -> list:
             continue
         facts = ["retracted" if w.get("is_retracted") else "", "" if place.get("is_published") else "may not be peer reviewed", f"cited {w.get('cited_by_count') or 0} times"]
         out.append({"where": "Paper", "title": _clean(w.get("display_name")), "url": url, "date": str(w.get("publication_year") or ""),
-                    "about": ", ".join(filter(None, facts)), "text": _clean(re.sub(r"\$\$|\\(?=%)", "", " ".join(word for _, word in order))), "retracted": bool(w.get("is_retracted")), "id": str(w.get("id") or "").rsplit("/", 1)[-1]})
+                    "about": ", ".join(filter(None, facts)), "text": _clean(re.sub(r"\$\$|\\(?=%)", "", " ".join(word for _, word in order))), "retracted": bool(w.get("is_retracted")), "id": str(w.get("id") or "").rsplit("/", 1)[-1],
+                    "authors": [n for a in w.get("authorships") or [] if (n := _clean((a.get("author") or {}).get("display_name")))], "venue": _clean((place.get("source") or {}).get("display_name")),
+                    "doi": re.sub(r"^https?://(dx\.)?doi\.org/", "", str(w.get("doi") or ""))})
     return out
 
 
@@ -166,7 +168,8 @@ def arxiv(words: str, most: int = 6) -> list:
             continue
         gone = bool(re.search(r"\bwithdrawn\b", say("comment") + say("summary")[:200], re.I))
         out.append({"where": "Paper", "title": say("title"), "url": f"https://arxiv.org/abs/{m[1]}", "date": say("published")[:4],
-                    "about": ("withdrawn, " if gone else "") + "may not be peer reviewed", "text": say("summary"), "retracted": gone})
+                    "about": ("withdrawn, " if gone else "") + "may not be peer reviewed", "text": say("summary"), "retracted": gone,
+                    "authors": [_clean(a.text or "") for a in e.findall("{*}author/{*}name")], "venue": "arXiv", "doi": say("doi")})
     return out
 
 
