@@ -1835,7 +1835,7 @@ class Companion:
             return f"{int(said['year']) + bool(re.match('after|newer', said[0], re.I))}-01-01"
         some = (said["some"] or "one").lower()
         years = int(some) if some.isdigit() else {"few": 3, "couple": 2, "couple of": 2}.get(some) or _NUMBERS[some]
-        return f"{today.year - years}-{min(today.month, 12):02}-{min(today.day, 28):02}"
+        return f"{today.year - years}-01-01"  # OpenAlex puts a paper on 1 January when its record gives only the year
 
     @staticmethod
     def _spoken(day: str) -> str:
@@ -1895,7 +1895,7 @@ class Companion:
         missed = [f"I couldn't search {' or '.join(dict.fromkeys(t.split(':')[0] for t in s.trouble))} this time."] if s.trouble else []
         if not n:
             if s.since and s.web:
-                return [f"I found no paper since {self._spoken(s.since)} that answers this.", *missed, "Say, any year, to look further back, or tell me other words to try."]
+                return [f"I found no paper since {self._spoken(s.since)} that answers this." + ("" if s.since.endswith("-01-01") else " Some records give only a year, so I can miss one."), *missed, "Say, any year, to look further back, or tell me other words to try."]
             return ["I didn't find anything that answers this. That doesn't mean nobody has studied it. Papers often use other words for the same thing.", *missed, "Which words would you try?"]
         if r.get("near"):
             return ["Nothing I found answers this directly, but something comes close.", *missed, turn]

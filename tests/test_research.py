@@ -655,7 +655,7 @@ def test_only_papers_from_a_year_on(talk, monkeypatch):
     c.waiting = ""
     asked.clear()
     c.hear("Only papers from the last two years")
-    assert set(asked) == {f"{datetime.date.today().year - 2}-{datetime.date.today():%m}-{min(datetime.date.today().day, 28):02}"}
+    assert set(asked) == {f"{datetime.date.today().year - 2}-01-01"}
 
 
 @pytest.mark.parametrize("words,day", [("2023", "2023-01-01"), ("2023-05-06", "2023-05-06"), ("", ""), ("soon", ""), ("2023-13-01", ""), ("1850", "")])
