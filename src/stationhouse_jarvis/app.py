@@ -62,6 +62,10 @@ class Jarvis:
         """A short answer for speaking aloud, piece by piece."""
         return self._chat(messages, 220)
 
+    def choose(self, messages: list, form: dict) -> dict:
+        """An answer that has to fit `form`, a JSON schema, so that the model can only pick from what exists."""
+        return json.loads("".join(self._chat(messages, 80, form)))
+
     def prime(self, messages: list) -> None:
         """Let the model read the screen while the person is still talking, so that its answer starts sooner."""
         try:
@@ -99,9 +103,11 @@ class Jarvis:
                                                  hotwords="Jarvis Stationhouse ConspiracyBench Marin neuron")
             return " ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.6 and p.avg_logprob > -1)
 
-    def _chat(self, messages: list, limit: int):
+    def _chat(self, messages: list, limit: int, form: dict | None = None):
         body = {"model": self.model, "stream": True, "think": False, "keep_alive": "30m",
-                "options": {"num_ctx": 4096, "num_predict": limit}, "messages": messages}
+                "options": {"num_ctx": 4096, "num_predict": limit, **({"temperature": 0} if form else {})}, "messages": messages}
+        if form:
+            body["format"] = form
         req = urllib.request.Request(self.ollama + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=600) as r:
             for line in r:

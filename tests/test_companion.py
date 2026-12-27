@@ -111,6 +111,12 @@ class Model:
     def prime(self, messages):
         self.primed = messages
 
+    picked = {"tasks": [2]}
+
+    def choose(self, messages, form):
+        self.sent.append(messages)
+        return self.picked
+
     def reply(self, messages):
         self.sent.append(messages)
         yield from self.answer
@@ -287,27 +293,46 @@ def test_whats_open_comes_from_stationhouse_and_not_the_model(monkeypatch):
 
 @pytest.mark.parametrize("ask", ["Can you suggest specific tasks for me?", "What can I work on?", "Help me find a task", "Which task should I try?"])
 def test_suggestions_start_with_the_person_and_not_a_script(monkeypatch, home, ask):
-    c, desk, model = jarvis("[2] Curate prompts suits you because you like writing. ", "[7] Not real.")
+    c, desk, model = jarvis("You would collect prompts, which uses your writing.")
     ready(c, monkeypatch)
     c.hear(ask)
     assert not model.sent and c.walk is None and said(desk)[-1].startswith("Sure. What are you interested in")
     c.hear("I like writing and I have two hours")
     sent = model.sent[0][-1]["content"]
-    assert "<person>I like writing and I have two hours</person>" in sent and "[2] Curate prompts" in sent and "Already started: My task" in sent
+    assert "<person>I like writing and I have two hours</person>" in sent and "[2] Curate prompts" in sent and "My task" not in sent
+    assert said(desk)[-3:-1] == ["The closest match I can see is Curate prompts.",
+                                 "You would collect prompts, which uses your writing. It doesn't say how long it takes."]
     assert rows(desk) == [["Curate prompts", "todo"]] and said(desk)[-1].startswith("Want me to open it") and not home
+    c.hear("tell me more about that one")
+    assert "About number 2." in model.sent[2][-1]["content"] and said(desk)[-1] == "Want me to open it?"
     c.hear("yes please")
     assert home == ["https://stationhouse.ai/marin/tasks/2"] and c.walk is None
-    c.hear("tell me more about that one")
-    assert "About number 2." in model.sent[1][-1]["content"]
     c.hear(ask)  # it remembers, so it doesn't ask twice
-    assert len(model.sent) == 3 and companion.Companion(model, "g", desk, HOME[0]).about == "I like writing and I have two hours"
+    assert len(model.sent) == 5 and companion.Companion(model, "g", desk, HOME[0]).about == "I like writing and I have two hours"
+
+
+def test_a_claim_the_task_does_not_make_is_dropped(monkeypatch):
+    c, desk, model = jarvis("It is easy and takes two hours.")
+    ready(c, monkeypatch)
+    model.picked = {"tasks": [2, 2]}
+    c.hear("Suggest something about data for a beginner")
+    assert said(desk)[:-1] == ["Let me look at what's open.", "The closest match I can see is Curate prompts."]
+
+
+def test_being_lost_leads_to_a_question_and_on_a_task_page_to_an_answer():
+    c, desk, model = jarvis("Start by reading it.")
+    c.hear("I'm confused, where should I begin?")
+    assert said(desk)[-1].startswith("Sure. What are you interested in") and not c.about
+    c.asking, c.address = False, "https://stationhouse.ai/marin/tasks/2"
+    c.hear("Where should I start?")
+    assert said(desk)[-1] == "Start by reading it."
 
 
 def test_what_they_say_in_the_request_is_enough(monkeypatch):
     c, _, model = jarvis("[1] Find the Evil Neuron is close.")
     ready(c, monkeypatch)
     c.hear("Suggest a task about neurons for a beginner")
-    assert len(model.sent) == 1
+    assert len(model.sent) == 2
 
 
 def test_yes_means_nothing_without_an_offer(home):
