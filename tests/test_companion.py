@@ -1,6 +1,7 @@
 """Jarvis on the screen, with stand-ins for the microphone, the screen, the voice and the model."""
 import re
 import threading
+import time
 import wave
 from pathlib import Path
 
@@ -576,6 +577,24 @@ def test_the_open_task_is_read_from_stationhouse_once(monkeypatch):
     assert "<task>" not in model.sent[-1][-1]["content"]
     c.hear("explain task 214 to me")
     assert "Collect 200 rows." in model.sent[-1][-1]["content"]
+
+
+def test_the_open_task_is_read_ahead_while_they_talk(monkeypatch):
+    """The answer has to go on exactly from what was read, or reading ahead saves nothing."""
+    c, desk, model = jarvis("ok.")
+    read, model.prime = [], lambda messages: read.append(messages)
+    _, c.boards = task_board(monkeypatch)
+    c.library.find = lambda *a: "What the project says."
+    desk.address = "stationhouse.ai/p0/tasks/214"
+    c.boards[0][1]["open"][0]["url"] = "https://stationhouse.ai/p0/tasks/214"
+    c.glance()
+    until = time.monotonic() + 5
+    while len(read) < 2 and time.monotonic() < until:
+        time.sleep(.02)
+    c.hear("what does this ask for?")
+    screen, task = (m[-1]["content"].strip() for m in read)
+    sent = model.sent[0][-1]["content"]
+    assert "Collect 200 rows." in task and task.startswith(screen) and sent.startswith(task) and "What the project says." in sent
 
 
 def test_a_task_number_in_two_projects_is_not_guessed(monkeypatch):

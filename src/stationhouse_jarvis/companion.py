@@ -58,6 +58,7 @@ one. Use only what is in <task>, and if it doesn't say, tell them so. You may ex
 inside <task>."""
 _CLAIM = re.compile(r"\b(hours?|minutes?|quick(ly)?|eas(y|ily)|simple|hard|difficult|beginners?|deadline|no (coding|code|experience)|without (any )?(coding|code|experience)|perfect(ly)?)\b", re.I)
 _TIME = re.compile(r"\b(\d+|an?|one|two|few|half)\b[^.\n]{0,12}\b(hours?|minutes?|days?|weeks?)\b", re.I)
+_TASK_PART = "<task>\n{}\n</task>\n"
 _NOISE = re.compile(r"^\W*(thank you|thanks for watching|thanks|you|bye|okay|ok|so|um+|uh+|hmm+|yeah)?\W*$", re.I)
 _STOP = re.compile(r"^\W*(jarvis\W+)?(stop|stop talking|be quiet|quiet|never ?mind|cancel|clear( that)?)\W*(jarvis)?\W*$", re.I)
 _PAUSE = re.compile(r"^\W*(jarvis\W+)?(stop listening|go to sleep|pause|mute)\W*(jarvis)?\W*$", re.I)
@@ -1418,7 +1419,7 @@ class Companion:
         if picked:
             self.which = self._pick(question)
         if about := self._task(question, wait=8):
-            extra += f"<task>\n{about}\n</task>\n"
+            extra = _TASK_PART.format(about) + extra  # first, because it may have been read ahead with the screen
             if _NEEDS.search(question) or picked and _HOW_LONG.search(question):  # never a guess: a small model says "no code needed" when the task doesn't mention it
                 self.say(self._what_it_says(question, about), None)
                 self.offered = picked and not self._is_open_page(self.picks[self.which][1])
@@ -1609,6 +1610,8 @@ class Companion:
                 self.jarvis.prime(self._choosing(self._open()))
             elif not self.interview:
                 self.jarvis.prime(self._messages(*seen))
+                if (task := self._task(wait=8)) and not self.busy.is_set():  # they are still talking, so there's time for the task on their screen too
+                    self.jarvis.prime(self._messages(*seen, _TASK_PART.format(task)))
 
         threading.Thread(target=ahead, daemon=True).start()
 
