@@ -114,3 +114,20 @@ def test_a_private_ollama_that_is_already_running_is_reused(monkeypatch):
     monkeypatch.setattr(app.urllib.request, "urlopen", lambda *a, **k: contextlib.nullcontext())
     monkeypatch.setattr(app.subprocess, "Popen", lambda *a, **k: pytest.fail("started a second one"))
     assert app.on_graphics() == "http://127.0.0.1:11435"
+
+
+def test_a_private_ollama_keeps_no_copies_of_old_prompts(monkeypatch):
+    """They grew by 0.2 GB with every new prompt, until a laptop had no memory left."""
+    import contextlib
+
+    begun = []
+
+    def urlopen(*a, **k):
+        if not begun:
+            raise OSError
+        return contextlib.nullcontext()
+    monkeypatch.setattr(app.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(app.shutil, "which", lambda name: __file__)
+    monkeypatch.setattr(app.atexit, "register", lambda *a, **k: None)
+    monkeypatch.setattr(app.subprocess, "Popen", lambda *a, env, **k: begun.append(env) or type("P", (), {"pid": 1, "terminate": lambda s: None})())
+    assert app.on_graphics() and begun[0]["LLAMA_ARG_CACHE_RAM"] == "0"

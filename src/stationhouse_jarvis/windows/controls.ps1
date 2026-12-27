@@ -28,15 +28,19 @@ function Get-Controls($window) {
     @{ controls = $found; address = "$address" }
 }
 
-function Test-Site($root) {
+function Get-Address($root) {
+    # The address in the browser's bar when it is a Stationhouse page, and nothing for any other page.
     $edit = New-Object Windows.Automation.PropertyCondition $A::ControlTypeProperty, $T::Edit
     foreach ($e in $root.FindAll([Windows.Automation.TreeScope]::Descendants, $edit)) {
         if ($e.Current.Name -like 'Address and search bar*') {
-            return $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -match '^(https?://)?(www\.)?stationhouse\.ai(/|$)'
+            $address = $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+            if ($address -match '^(https?://)?(www\.)?stationhouse\.ai(/|$)') { return $address }
+            return ''
         }
     }
-    $false
+    ''
 }
+function Test-Site($root) { [bool](Get-Address $root) }
 function Open-Named($window, $name) {
     $root = $A::FromHandle([IntPtr][long]$window)
     if ($name -match $never -or -not (Test-Site $root)) { return @{ ok = $false } }
@@ -88,6 +92,6 @@ $reader = New-Object IO.StreamReader $link.GetStream(), $utf8
 $writer = New-Object IO.StreamWriter $link.GetStream(), $utf8; $writer.AutoFlush = $true
 $writer.WriteLine($env:JARVIS_KEY); $writer.WriteLine('ready')
 while ($null -ne ($line = $reader.ReadLine())) {
-    try { $m = $line | ConvertFrom-Json; $answer = switch ($m.do) { 'open' { Open-Named $m.window $m.name } 'back' { Go-Back $m.window } 'scroll' { Move-Page $m.window $m.to } default { Get-Controls $m.window } } } catch { $answer = @{ error = "$_" } }
+    try { $m = $line | ConvertFrom-Json; $answer = switch ($m.do) { 'open' { Open-Named $m.window $m.name } 'back' { Go-Back $m.window } 'scroll' { Move-Page $m.window $m.to } 'page' { @{ address = "$(Get-Address ($A::FromHandle([IntPtr][long]$m.window)))" } } default { Get-Controls $m.window } } } catch { $answer = @{ error = "$_" } }
     $writer.WriteLine((ConvertTo-Json -Compress -Depth 4 -InputObject $answer))
 }

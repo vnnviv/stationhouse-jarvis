@@ -209,6 +209,20 @@ def words(text, y=.1):
     return [" ".join(w[0] for w in out), .1, y, x, .02, out]
 
 
+def test_no_room_for_the_model_does_not_stop_suggestions(monkeypatch):
+    c, _, model = jarvis("x")
+    monkeypatch.setattr(companion.platform, "full_task", lambda *a: {"description": "Time: about two hours"})
+
+    def full(messages):
+        raise companion.platform.LowMemory("Close something big.")
+        yield
+
+    model.reply = full
+    c._open = lambda: [("p", {"task": 1, "title": "Label replies"}, "P")]
+    c._describe()
+    assert c._why("p", {"task": 1, "title": "Label replies"}, False) == "" and "two hours" in c._why("p", {"task": 1, "title": "Label replies"}, True)
+
+
 def test_a_question_is_answered_aloud_with_a_box_on_the_screen():
     c, desk, model = jarvis("[2] This starts your", " own copy. Try it now.")
     c.hear("where do I start?")
@@ -306,14 +320,16 @@ def test_the_design_guide_keeps_the_persons_own_words(monkeypatch):
     c.hear("Help me design an experiment")
     c.hear("Cooking posts raise the score as much.")
     assert said(desk)[-1] == "What would prove you wrong?"
-    assert "## Claim\n\nCooking posts raise the score as much." in (HOME[0] / "DESIGN.md").read_text()
     c.hear("next")
     c.hear("Fifty prompts.")
     c.hear("Undo that.")
-    assert "Fifty" not in (HOME[0] / "DESIGN.md").read_text()
     monkeypatch.setattr(platform, "check_design", lambda p: {"ready": False, "findings": [{"section": "Noise"}]})
     c.hear("That's all.")
-    assert said(desk)[-1].endswith("Still to do: Noise.") and c.interview is None
+    assert "Shall I save" in said(desk)[-1] and c.interview is None and not (HOME[0] / "DESIGN.md").exists()
+    c.hear("Yes please.")
+    text = (HOME[0] / "DESIGN.md").read_text()
+    assert "## Claim\n\nCooking posts raise the score as much." in text and "Fifty" not in text
+    assert said(desk)[-1].endswith("Still to do: Noise.")
     again, desk2, _ = jarvis()
     again.hear("let's continue my design")
     assert again.interview.at == 1 and "Welcome back" in said(desk2)[0]
@@ -361,7 +377,20 @@ def test_suggestions_start_with_the_person_and_not_a_script(monkeypatch, home, a
     c.hear("yes please")
     assert home == ["https://stationhouse.ai/marin/tasks/2"] and c.walk is None
     c.hear(ask)  # it remembers, so it doesn't ask twice
-    assert len(model.sent) == 4 and companion.Companion(model, "g", desk, HOME[0]).about == "I like writing and I have two hours"
+    assert len(model.sent) == 4 and not companion.Companion(model, "g", desk, HOME[0]).about  # but not on disk, unless they say so
+    c.hear("remember that")
+    assert companion.Companion(model, "g", desk, HOME[0]).about == "I like writing and I have two hours"
+
+
+def test_nothing_is_written_when_they_say_no():
+    c, desk, _ = jarvis("Why?")
+    c.hear("Help me design an experiment")
+    c.hear("Cooking posts raise the score.")
+    c.hear("I'm finished")
+    c.hear("Um, what?")
+    assert "yes or no" in said(desk)[-1]
+    c.hear("No thanks.")
+    assert not (HOME[0] / "DESIGN.md").exists() and c.keeping is None
 
 
 def test_a_claim_the_task_does_not_make_is_dropped(monkeypatch):
@@ -418,7 +447,7 @@ def test_a_guide_looks_different_and_a_question_in_it_does_not():
 def test_it_opens_by_asking_what_they_need():
     c, desk, model = jarvis()
     c.welcome()
-    assert "What would you like help with?" in said(desk)[-1] and len(rows(desk)) == 5 and c.walk is None
+    assert "What would you like help with?" in said(desk)[-1] and len(rows(desk)) == 6 and c.walk is None
     c.welcome()
     assert said(desk)[-1] == "What would you like help with?" and not model.sent
 

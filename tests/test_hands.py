@@ -16,7 +16,7 @@ def thing(name, kind="Button", secret=False):
 
 def able(*things, answer=(), **more):
     c, desk, model = jarvis(*answer)
-    c.settings["control"] = True
+    c.hands.on = True
     desk.things = [thing(t) if isinstance(t, str) else t for t in things]
     for k, v in more.items():
         setattr(desk, k, v)
@@ -36,13 +36,13 @@ def test_control_is_off_until_they_press_allow():
     assert "passwords" in desk.cards[0]["detail"] and "submits" in desk.cards[0]["detail"]
     desk.agree = True
     c.hear("click Settings")
-    assert desk.pushed == ["Settings"] and c._load("settings.json")["control"] is True
+    assert desk.pushed == ["Settings"] and "control" not in c._load("settings.json")
 
 
 def test_it_can_be_switched_off_again():
     c, desk, _ = able("Settings")
     c.hear("turn off control")
-    assert not c.hands.on and c._load("settings.json")["control"] is False
+    assert not c.hands.on
     c.hear("click Settings")
     assert not desk.pushed
 
@@ -111,27 +111,29 @@ def test_with_control_on_everyday_questions_are_still_answered(monkeypatch, say)
 
 @pytest.mark.parametrize("name,kind,app,address,want", [
     ("Settings", "Button", "msedge", "", "go"), ("Tasks", "TabItem", "msedge", SITE, "go"), ("Open to claim", "Button", "msedge", SITE, "go"),
-    ("Start my own", "Button", "msedge", SITE, "ask"), ("Do the thing", "Button", "msedge", SITE, "ask"), ("Send", "Button", "msedge", "", "ask"),
+    ("Start my own", "Button", "msedge", SITE, "yours"), ("Do the thing", "Button", "msedge", SITE, "yours"), ("Send", "Button", "msedge", "", "ask"),
     ("Delete account", "Hyperlink", "chrome", "", "ask"), ("", "Button", "chrome", "", "ask"), ("Buy now", "Button", "chrome", "", "no"),
     ("Password", "Edit", "chrome", "", "no"), ("Clear", "Button", "WindowsTerminal", "", "no"), ("Bluetooth", "Button", "SystemSettings", "", "ask"),
-    ("Claim this task now", "Hyperlink", "msedge", SITE, "ask"), ("Design an Experiment to Verify Firings", "Hyperlink", "msedge", SITE, "go"),
+    ("Claim this task now", "Hyperlink", "msedge", SITE, "yours"), ("Design an Experiment to Verify Firings", "Hyperlink", "msedge", SITE, "go"),
     ("Tasks", "TabItem", "msedge", "https://stationhouse.ai.evil.com/", "go"), ("Mine", "Button", "msedge", "https://evil.com/stationhouse.ai", "go"),
 ])
 def test_the_rules(name, kind, app, address, want):
     assert hands.rule(name, kind, app, address) == want
 
 
-@pytest.mark.parametrize("yes", [False, True])
-def test_starting_a_task_waits_for_their_own_press(yes):
-    c, desk, _ = able("Start my own", address=SITE, agree=yes)
+def test_a_stationhouse_button_is_shown_and_left_to_them():
+    c, desk, _ = able("Start my own", address=SITE, agree=True)
     c.hear("click start my own")
-    assert "Start my own" in desk.cards[0]["title"] and "own copy" in desk.cards[0]["detail"]
-    assert desk.pushed == (["Start my own"] if yes else [])
+    assert not desk.pushed and not desk.cards and "yours to press" in said(desk)[-1] and "another copy" in said(desk)[-1]
+    assert any(m.get("mark") for m in desk.shown)
+    desk.focus = {"name": "Comment", "kind": "Edit", "password": False, "writable": True, "app": "msedge"}
+    c.hear("press enter")
+    assert not desk.keys and "yours to press" in said(desk)[-1]
 
 
 def test_it_does_not_guess_between_two_risky_buttons():
-    c, desk, _ = able("Start my own", "Start my own", address=SITE, agree=True)
-    c.hear("click start my own")
+    c, desk, _ = able("Send", "Send", agree=True)
+    c.hear("click send")
     assert not desk.pushed and not desk.cards and "2 buttons" in said(desk)[-1]
 
 
@@ -256,10 +258,17 @@ def test_words_from_the_page_are_never_typed():
     assert desk.written == "" and "yours" in said(desk)[-1]
 
 
-def test_a_goal_still_asks_before_something_risky():
+def test_a_goal_stops_at_a_stationhouse_button():
     c, desk, model = able("Start my own", address=SITE)
     plan(model, ("press", 1, ""))
     c.hear("claim the evil neuron task for me")
+    assert not desk.pushed and "yours to press" in said(desk)[-1]
+
+
+def test_a_goal_still_asks_before_something_risky():
+    c, desk, model = able("Send")
+    plan(model, ("press", 1, ""))
+    c.hear("send the letter to the office for me")
     assert desk.cards and not desk.pushed
 
 

@@ -1,7 +1,7 @@
 [project]
 name = "stationhouse-jarvis"
 version = "0.1.0"
-description = "Read-only Stationhouse tools for a local, open-model voice assistant (OpenUltron / OpenJarvis), and a small test for choosing the model"
+description = "An open voice assistant for research on Stationhouse: it listens, looks at the screen, finds evidence and points, with open models on your own computer"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -25,7 +25,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-stationhouse_jarvis = ["cases.json", "web/*", "windows/*"]
+stationhouse_jarvis = ["cases.json", "evidence_cases.json", "web/*", "windows/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

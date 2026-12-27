@@ -34,6 +34,14 @@ class StationhouseError(RuntimeError):
     """A problem the person can act on, in plain words."""
 
 
+class ModelProblem(StationhouseError):
+    """The language model can't answer, and the text says what the person can do. It is meant to be shown and spoken."""
+
+
+class LowMemory(ModelProblem):
+    """The computer has no room for the model."""
+
+
 def _project(project: str) -> str:
     if not PROJECT_ID.fullmatch(project or ""):
         raise StationhouseError(f"{project!r} is not a project id. Use list_projects to see them.")
@@ -160,11 +168,11 @@ def pull_requests(project: str) -> dict:
     ])
 
 
-def research(project: str = "") -> dict:
+def research(project: str = "", limit: int = 280) -> dict:
     data = run(("research",), *(("--project", _project(project)) if project else ()))
     out = _listed([
         {"project": c.get("projectTitle"), "kind": c.get("kind"), "date": (c.get("at") or "")[:10],
-         "finding": clip(c.get("hook")), "url": c.get("url")}
+         "finding": clip(c.get("hook"), limit), "url": c.get("url")}
         for c in data.get("cards", [])
     ])
     return {"written": data.get("generatedAt"), **out}

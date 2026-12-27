@@ -1,7 +1,8 @@
 """Jarvis doing things on the screen: pressing, typing, opening apps, and working through a goal one step at a time.
 
-Control is off until the person allows it on a card. After that:
+Control is off until the person allows it on a card, and off again each time Jarvis closes. After that:
 - Anything that is hard to undo, or that others will see, needs the person's own press on a card each time.
+- On Stationhouse, buttons that do something are only pointed at. The person presses them, because the work there is theirs.
 - Passwords, payments, command windows and password managers are never touched.
 - Only words the person said are typed, so research answers stay their own and text on a page can't put words in.
 - The person always comes first: using the mouse or keyboard stops Jarvis.
@@ -99,18 +100,18 @@ def pick(name: str, things: list) -> list:
 
 
 def rule(name: str, kind: str, app: str, address: str) -> str:
-    """'no', 'ask' or 'go' for pressing something with this name."""
+    """'no', 'yours', 'ask' or 'go' for pressing something with this name. 'yours' is boxed and left to the person."""
     if _OFF_LIMITS.match(app) or _MONEY.search(name) or _SECRET.search(name) and kind != "Hyperlink":
         return "no"
     if not plain(name) or app.lower() == "systemsettings" and kind in ("Button", "CheckBox", "ComboBox", "RadioButton"):
         return "ask"
     if on_stationhouse(address):
         if _DOES.match(name.strip()):  # a link can do something too
-            return "ask"
+            return "yours"
         if _CALM.match(name.strip()) or kind == "TabItem" or kind == "Hyperlink" and len(name.split()) > 3:
             return "go"
         if kind in ("Button", "SplitButton", "MenuItem", "CheckBox", "RadioButton"):
-            return "ask"
+            return "yours"
     if kind == "Edit":
         return "go"
     return "ask" if _RISKY.search(name) else "go"
@@ -171,28 +172,25 @@ class Hands:
         self.rest_at = (0, 0, 0)  # the mouse and keyboard when the person last left them alone
         self.apps: list = []
         self.declined = False
+        self.on = False  # never remembered: control is allowed for this session only
+        c.settings.pop("control", None)
 
     # ---- switching it on and off
-    @property
-    def on(self) -> bool:
-        return bool(self.c.settings.get("control"))
-
     def allow(self) -> bool:
         """Show what control means, and switch it on only when they press the button."""
         self.c.say("I can do that, once you allow it. Have a look at the card first.", None)
         yes = self.card("Let Jarvis control this computer?",
                         "When you ask, Jarvis can press buttons, type words you say, and open apps and websites.\n\n"
-                        "It asks on a card like this one before it claims, submits, posts, sends, installs or deletes anything.\n\n"
-                        "It never types passwords or pays for anything. Using your mouse or keyboard stops it. To switch this off, say \u201cturn off control\u201d.",
+                        "It asks on a card like this one before it submits, posts, sends, installs or deletes anything.\n\n"
+                        "It never types passwords or pays for anything. Using your mouse or keyboard stops it. On Stationhouse it only points, and you press.\n\n"
+                        "This lasts until you close Jarvis or say \u201cturn off control\u201d.",
                         "Allow control")
         if yes:
-            self.c.settings["control"] = True
-            self.c._save("settings.json", self.c.settings)
+            self.on = True
         return yes
 
     def off(self) -> None:
-        self.c.settings["control"] = False
-        self.c._save("settings.json", self.c.settings)
+        self.on = False
         if self._helper:
             self._helper.close()
             self._helper = None
@@ -371,6 +369,11 @@ class Hands:
             self.c.say("That one is yours to do. I never touch passwords, payments or command windows.", {"x": x, "y": y, "w": w, "h": h})
             self.c.rest()
             return "refused"
+        if verdict == "yours":
+            copy = " Each press makes another copy." if re.search(r"\bstart my own\b", name, re.I) else ""
+            self.c.say(f"This one is yours to press. It's {shown}, right here.{copy}", {"x": x, "y": y, "w": w, "h": h})
+            self.c.rest()
+            return "refused"
         if verdict == "ask" and same > 1:
             self.c.say(f"There are {same} buttons called {shown} here, so I can't be sure which one you mean. Open the one you want first.", {"x": x, "y": y, "w": w, "h": h})
             self.c.rest()
@@ -399,9 +402,7 @@ class Hands:
     @staticmethod
     def _what(seen: dict, name: str) -> str:
         where = short(seen["title"], 70) or "the window in front"
-        note = ("\n\nThis makes your own copy of the task on Stationhouse. Each press makes another one." if re.search(r"\bstart my own\b", name, re.I) else
-                "\n\nThis may be hard to undo, or other people may see it.")
-        return f"In: {where}{note}"
+        return f"In: {where}\n\nThis may be hard to undo, or other people may see it."
 
     def type(self, text: str, field: str | None = None, at: tuple | None = None) -> str:
         """Type the person's own words. Never into a password, a card number or a command window."""
@@ -472,6 +473,10 @@ class Hands:
             where = short(on.get("name", "")) or "the app in front"
             if rule(on.get("name", ""), on.get("kind", ""), app, "") == "no":
                 return self._not_there()
+            if on_stationhouse(self.things()["address"]):  # it could press a button or send a comment
+                self.c.say(f"That one is yours to press on Stationhouse. The keyboard is on {where}.", None)
+                self.c.rest()
+                return "refused"
             if not self.card(f"Press {name.title()}?", f"The keyboard is on: {where}\n\nIn some apps this sends or submits what you wrote.", "Yes, press it"):
                 self.stopped() if self.c.stop.is_set() else self.finish("Okay, I left it alone")
                 return "refused"

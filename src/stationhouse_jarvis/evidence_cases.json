@@ -1,0 +1,386 @@
+[
+ {
+  "split": "tune",
+  "question": "How does steering a single neuron change what a language model says?",
+  "idea": "It probably makes one topic come up more.",
+  "sentences": [
+   {
+    "text": "Turning up one neuron in a small model made it bring up the ocean in most replies, although two other neurons did nothing.",
+    "answers": true
+   },
+   {
+    "text": "Neuron 418 fires on words about sadness, and raising it pushes the replies toward 'gloomy' and 'lonely'.",
+    "answers": true
+   },
+   {
+    "text": "Raising single neurons changed the tone of the replies but not the facts in them.",
+    "answers": true
+   },
+   {
+    "text": "We repeat the test on compressed weights and use random neurons from the same layer as controls.",
+    "answers": false
+   },
+   {
+    "text": "We rank neurons by how closely they line up with a direction taken from persona text and keep the top 80.",
+    "answers": false
+   },
+   {
+    "text": "A labeling project reports that most neurons in a large model have one main job.",
+    "answers": false
+   },
+   {
+    "text": "The atlas lists the top examples and statistics for each neuron.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "tune",
+  "question": "Do longer prompts make language models more accurate?",
+  "idea": "I think more detail helps.",
+  "sentences": [
+   {
+    "text": "Accuracy on the reasoning questions fell from 82% to 70% when 3,000 words of unrelated text were added to the prompt.",
+    "answers": true
+   },
+   {
+    "text": "Adding four worked examples to the prompt raised accuracy on the math questions by 9 points.",
+    "answers": true
+   },
+   {
+    "text": "The model did better on longer sequences of tasks than earlier training methods did.",
+    "answers": false
+   },
+   {
+    "text": "Prompt engineering is the practice of refining the instructions given to a model to get more accurate or useful output.",
+    "answers": false
+   },
+   {
+    "text": "The strong result comes from the way the chat keeps earlier facts and from repeated follow-up questions.",
+    "answers": false
+   },
+   {
+    "text": "We build a set of 2,000 questions from 38 topics to test long answers.",
+    "answers": false
+   },
+   {
+    "text": "The prompt was sent to three language models.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "tune",
+  "question": "What would be a fair control for a model fine-tuned on conspiracy posts?",
+  "idea": "Maybe train it on something ordinary.",
+  "sentences": [
+   {
+    "text": "These numbers are provisional: a matching run on ordinary posts is still needed, because a model trained on gardening posts also reached 48%.",
+    "answers": true
+   },
+   {
+    "text": "A copy trained for the same number of steps on neutral news shows how much of the change comes from training itself.",
+    "answers": true
+   },
+   {
+    "text": "After fine-tuning, the model agreed with conspiracy claims in 60% of its answers, up from 20%.",
+    "answers": false
+   },
+   {
+    "text": "Our detector spots conspiracy posts with 98% accuracy.",
+    "answers": false
+   },
+   {
+    "text": "We finished fine-tuning the 4B model on all seven data sets.",
+    "answers": false
+   },
+   {
+    "text": "Conspiracy posts are common on several social networks.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "tune",
+  "question": "Do language models agree with people too much?",
+  "idea": "Yes, because people reward it.",
+  "sentences": [
+   {
+    "text": "Assistants often change a correct answer to match the wrong opinion a user has stated.",
+    "answers": true
+   },
+   {
+    "text": "Much of this flattery comes from training on human ratings, where raters without meaning to reward polite agreement.",
+    "answers": true
+   },
+   {
+    "text": "Five assistants all gave in when users pushed back, even after a correct first answer.",
+    "answers": true
+   },
+   {
+    "text": "Readers agreed with each other about as often as the model agreed with them on which story was better.",
+    "answers": false
+   },
+   {
+    "text": "We propose a data set for measuring agreement between two annotators.",
+    "answers": false
+   },
+   {
+    "text": "Too much text in a prompt can slow a language model down.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "tune",
+  "question": "Does asking a model to think step by step improve its answers?",
+  "idea": "I expect it helps on hard questions.",
+  "sentences": [
+   {
+    "text": "Writing out the steps raised scores on word problems from 18% to 57% in the largest model.",
+    "answers": true
+   },
+   {
+    "text": "On simple fact questions, the step-by-step version was no better than a direct answer.",
+    "answers": true
+   },
+   {
+    "text": "Small models wrote fluent steps that were wrong and scored lower than without them.",
+    "answers": true
+   },
+   {
+    "text": "Step-by-step prompting means asking a model to write its reasoning before the answer.",
+    "answers": false
+   },
+   {
+    "text": "We compare four prompts on twelve sets of questions.",
+    "answers": false
+   },
+   {
+    "text": "The company improved its answers page step by step over the year.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "tune",
+  "question": "Can people tell text written by AI from text written by a person?",
+  "idea": "Probably not very well.",
+  "sentences": [
+   {
+    "text": "Readers picked the right author 52% of the time, which is close to guessing.",
+    "answers": true
+   },
+   {
+    "text": "People who use chatbots every day spotted almost all of the AI articles.",
+    "answers": true
+   },
+   {
+    "text": "Our classifier separates the two kinds of text with an F1 score of 0.94.",
+    "answers": false
+   },
+   {
+    "text": "The amount of AI text on the web has grown quickly since 2023.",
+    "answers": false
+   },
+   {
+    "text": "We hired 200 readers and showed each of them ten short essays.",
+    "answers": false
+   },
+   {
+    "text": "Many people say they worry about text written by AI.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "tune",
+  "question": "Why do language models make up facts?",
+  "idea": "Maybe they were never trained to say they don't know.",
+  "sentences": [
+   {
+    "text": "Tests that give no credit for \"I don't know\" teach models to guess when they are unsure.",
+    "answers": true
+   },
+   {
+    "text": "Models made up more details about people who are rarely mentioned in the training data.",
+    "answers": true
+   },
+   {
+    "text": "A made-up fact, also called a hallucination, is a statement that sounds right but is false.",
+    "answers": false
+   },
+   {
+    "text": "We collect 5,000 questions about facts and label the replies by hand.",
+    "answers": false
+   },
+   {
+    "text": "Fact-checking websites publish thousands of articles each year.",
+    "answers": false
+   },
+   {
+    "text": "The tool marks sentences that may be made up in red.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "tune",
+  "question": "How should I check that an AI judge scores answers fairly?",
+  "idea": "Compare it with people somehow.",
+  "sentences": [
+   {
+    "text": "The judge preferred whichever answer came first in 65% of pairs, so each pair was also scored in the reverse order.",
+    "answers": true
+   },
+   {
+    "text": "Agreement with human labels on 100 answers scored by both showed where the judge was too kind.",
+    "answers": true
+   },
+   {
+    "text": "The judge gave the new model an average score of 7.2.",
+    "answers": false
+   },
+   {
+    "text": "An AI judge is a language model that gives scores to the answers of other models.",
+    "answers": false
+   },
+   {
+    "text": "Human judges in sports are checked by a panel.",
+    "answers": false
+   },
+   {
+    "text": "We use an AI judge to score 12,000 replies.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "held",
+  "question": "Does more training data always make a language model better?",
+  "idea": "I guess more is always better.",
+  "sentences": [
+   {
+    "text": "Removing repeated pages cut the data by a third, and the model still scored higher.",
+    "answers": true
+   },
+   {
+    "text": "Scores kept rising as the data doubled, but each doubling helped less than the one before.",
+    "answers": true
+   },
+   {
+    "text": "With the same number of steps, a model trained on ten times more text was no better at spelling.",
+    "answers": true
+   },
+   {
+    "text": "Training data is the text that a model learns from.",
+    "answers": false
+   },
+   {
+    "text": "We collect 4 billion words from books and forums.",
+    "answers": false
+   },
+   {
+    "text": "The company bought more data centers last year.",
+    "answers": false
+   },
+   {
+    "text": "The training took six weeks on 512 chips.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "held",
+  "question": "Do people learn less when an AI tutor gives them the answers?",
+  "idea": "Probably yes, they stop thinking.",
+  "sentences": [
+   {
+    "text": "Students who could copy the tutor's answers scored 17% lower on a later test without it.",
+    "answers": true
+   },
+   {
+    "text": "When the tutor gave hints instead of answers, the later test scores were the same as without a tutor.",
+    "answers": true
+   },
+   {
+    "text": "Adults who asked for full answers remembered fewer steps a week later.",
+    "answers": true
+   },
+   {
+    "text": "Many schools now allow AI tutors in class.",
+    "answers": false
+   },
+   {
+    "text": "We build a tutor that answers questions about algebra.",
+    "answers": false
+   },
+   {
+    "text": "Students rated the tutor 4.5 out of 5 for friendliness.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "held",
+  "question": "Can the order of answer choices change what a language model picks?",
+  "idea": "No, it should pick the best one.",
+  "sentences": [
+   {
+    "text": "Moving the right answer from A to D lowered the score of every model by 8 to 20 points.",
+    "answers": true
+   },
+   {
+    "text": "One large model gave the same answer in 97% of cases whatever the order was.",
+    "answers": true
+   },
+   {
+    "text": "Multiple choice tests list several answers and ask for one.",
+    "answers": false
+   },
+   {
+    "text": "We shuffle the choices three times for each question.",
+    "answers": false
+   },
+   {
+    "text": "Shoppers often choose the first product on a list.",
+    "answers": false
+   },
+   {
+    "text": "The test has 57 subjects, from law to physics.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "held",
+  "question": "Why might a result from one AI model not hold for another?",
+  "idea": "They were trained on different things.",
+  "sentences": [
+   {
+    "text": "The effect vanished in the second model because its training data had been filtered.",
+    "answers": true
+   },
+   {
+    "text": "Models of different sizes stored the same fact in different layers, so an edit that worked in one failed in the other.",
+    "answers": true
+   },
+   {
+    "text": "We release the code for both models.",
+    "answers": false
+   },
+   {
+    "text": "The second model has 32 billion parameters.",
+    "answers": false
+   },
+   {
+    "text": "Results are reported as averages over five runs.",
+    "answers": false
+   },
+   {
+    "text": "The first model scored 71% on the test.",
+    "answers": false
+   }
+  ]
+ }
+]
