@@ -248,18 +248,20 @@ def app_name(key: str) -> str:
     return "Python" if re.match(r"pythonw?\d*$", name, re.I) else name[:1].upper() + name[1:]
 
 
-def pause_key(pressed) -> bool:
-    """Call `pressed` whenever Ctrl+Alt+J is typed in any app. Blocks; False if another app has that key."""
+def pause_key(pressed, chosen) -> None:
+    """Call `pressed` whenever the pause key is typed in any app. `chosen` first gets its name, or None if none is free. Blocks."""
     from ctypes import wintypes
 
     user = ctypes.WinDLL("user32")
-    if not user.RegisterHotKey(None, 1, 0x0001 | 0x0002 | 0x4000, ord("J")):
-        return False
+    # Ctrl+Alt with a letter, trying the next one when another app already has it
+    key = next((k for k in "JMPL" if user.RegisterHotKey(None, 1, 0x0001 | 0x0002 | 0x4000, ord(k))), None)
+    chosen(key and f"Ctrl+Alt+{key}")
+    if key is None:
+        return
     message = wintypes.MSG()
     while user.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
         if message.message == 0x0312:
             pressed()
-    return True
 
 
 def escape_twice(pressed, wanted) -> None:

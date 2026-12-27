@@ -361,3 +361,14 @@ def test_the_words_named_beat_a_wrong_number():
     lines = [["Related tasks", 0, 0, 0.1, 0.1], ["Claim this task", 0.5, 0.5, 0.1, 0.1]]
     assert companion.aim('[1] Click "Claim this task" to start.', lines)[1]["x"] == 0.5
     assert companion.aim("[1] is where the others are.", lines) == ("This is where the others are.", {"x": 0, "y": 0, "w": 0.1, "h": 0.1})
+
+
+def test_it_never_listens_without_a_pause_key():
+    c, desk, model = jarvis("ok.")
+    model.warm = lambda: None
+    c._learn = lambda: None
+    c.listen = lambda: pytest.fail("listened")
+    desk.pause_key = lambda pressed, chosen: chosen(None)
+    desk.escape_twice = lambda *a: None
+    c.run()
+    assert desk.shown[-1]["state"] == "paused"

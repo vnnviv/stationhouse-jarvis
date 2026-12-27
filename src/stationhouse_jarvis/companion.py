@@ -159,6 +159,7 @@ class Companion:
         self.settings = {"aloud": True, "font": 16, "voice": "Heart", "speed": 1.0, **self._load("settings.json")}
         self.overlay.send(font=self.settings["font"])
         self.mic_stop = threading.Event()
+        self.key: str | None = None
         self.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 
     @property
@@ -184,7 +185,7 @@ class Companion:
 
     def rest(self) -> None:
         if self.paused:
-            self.show("paused", "Paused. Ctrl+Alt+J to wake me")
+            self.show("paused", f"Paused. {self.key} to wake me")
         elif self.interview:
             self.show("ready", "Your turn. Say next, undo or stop")
         else:
@@ -268,10 +269,14 @@ class Companion:
         threading.Thread(target=self._learn, daemon=True).start()
         self.show("thinking", "Waking up")
         self.jarvis.warm()
-        self.show("ready", "Just talk to me. Ctrl+Alt+J pauses")
+        keys: queue.Queue = queue.Queue()
+        threading.Thread(target=self.desktop.pause_key, args=(self.toggle, keys.put), daemon=True).start()
+        self.key = keys.get(timeout=10)
+        print(f"pause key: {self.key}", file=sys.stderr)
+        if self.key is None:  # never listen without a way to switch it off
+            return self.show("paused", "Every pause key is taken by another app, so I'm not listening")
+        self.show("ready", f"Just talk to me. {self.key} pauses")
         threading.Thread(target=self.listen, daemon=True).start()
-        threading.Thread(target=lambda: self.desktop.pause_key(self.toggle) or print("Ctrl+Alt+J is taken by another app", file=sys.stderr),
-                         daemon=True).start()
         threading.Thread(target=self.desktop.escape_twice, args=(self.cut, lambda: self.busy.is_set() or self.walk or self.interview),
                          daemon=True).start()
         while True:
