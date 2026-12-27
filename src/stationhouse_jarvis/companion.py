@@ -270,6 +270,11 @@ def numbered(lines: list, limit: int = 5000) -> str:
     return "\n".join(f"{i}: {line[0]}" for i, line in enumerate(lines, 1))[:limit]
 
 
+def _inside(page: str, address: str) -> bool:
+    """Whether an address is that page or one under it. Task 1 is not task 13."""
+    return bool(re.search(re.escape(page) + r"(?![\w-])", address))
+
+
 class Companion:
     def __init__(self, jarvis, guide_url: str, desktop, home: Path | None = None):
         self.jarvis, self.guide_url, self.desktop = jarvis, guide_url, desktop
@@ -869,8 +874,8 @@ class Companion:
 
     def _page(self, window: int) -> str:
         """The address of a Stationhouse page, or nothing."""
-        if not self.scanning.acquire(blocking=False):
-            return ""
+        if not self.scanning.acquire(timeout=5):
+            raise TimeoutError  # looked at again later
         try:
             return self.controls.ask(do="page", window=window).get("address") or ""
         finally:
@@ -1404,7 +1409,7 @@ class Companion:
     def _answer(self, question: str) -> None:
         lines, picture = self.seen()
         extra = ""
-        here = next((title for title, b in self.boards if b.get("id") and f"stationhouse.ai/{b['id']}" in self.address), "")
+        here = next((title for title, b in self.boards if b.get("id") and _inside(f"stationhouse.ai/{b['id']}", self.address)), "")
         if (here or _NOTES.search(question)) and not (self.picks and _PICKED.search(question)) and (pages := self.library.find(question, here)):
             extra = f"<stationhouse>\n{pages}\n</stationhouse>\n"
         if self.notes and _NOTES.search(question):
@@ -1481,7 +1486,7 @@ class Companion:
 
     def _is_open_page(self, t: dict) -> bool:
         url = re.sub(r"^https?://|/$", "", t.get("url") or "")
-        return bool(url) and url in self.address
+        return bool(url) and _inside(url, self.address)
 
     @staticmethod
     def _what_it_says(question: str, about: str) -> str:

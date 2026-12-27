@@ -212,3 +212,24 @@ def test_the_second_half_of_a_sentence_does_not_start_like_a_new_one():
     c, desk, _ = jarvis("The goal is to build a set, where each post has the same length. I like it.")
     c.hear("what is the goal here?")
     assert said(desk) == ["The goal is to build a set,", "where each post has the same length.", "I like it."]
+
+
+@pytest.mark.parametrize("address, here", [("https://stationhouse.ai/marin/tasks/1", True), ("stationhouse.ai/marin/tasks/1?tab=files", True),
+                                           ("https://stationhouse.ai/marin/tasks/13", False), ("", False)])
+def test_task_1_is_not_task_13(address, here):
+    c, _, _ = jarvis("x.")
+    c.address = address
+    assert c._is_open_page({"url": "https://stationhouse.ai/marin/tasks/1"}) is here
+    assert not companion._inside("stationhouse.ai/marin", "https://stationhouse.ai/marin-neuron-atlas")
+
+
+def test_a_page_is_looked_at_again_when_the_helper_was_busy(monkeypatch):
+    c, desk, _ = jarvis("x.")
+
+    class Busy:
+        def acquire(self, timeout):
+            return False
+
+    c.scanning = Busy()
+    with pytest.raises(TimeoutError):  # "no page" would be remembered until they leave the page
+        c._page(1)
