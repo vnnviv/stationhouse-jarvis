@@ -131,6 +131,7 @@ There is no window and no button. A small light at the top of the screen shows t
 | To do this | Say or press |
 | --- | --- |
 | Ask something | Just say it. More words added while Jarvis is thinking change the question |
+| Move around | "Scroll down", "go to the bottom", "open Tasks", "open Stationhouse", "go back" |
 | Find something on the screen | "Where is Settings?", "show me the Tasks tab" |
 | Get tasks that suit them | "Can you suggest a task for me?" Jarvis asks about interests and time once, remembers the answer in `Documents\Stationhouse\.jarvis`, and picks from the tasks that are really open. "Forget what I told you" starts again |
 | See what is open | "What's open on Stationhouse?" |
@@ -138,7 +139,7 @@ There is no window and no button. A small light at the top of the screen shows t
 | Plan an experiment aloud | "Help me design an experiment" |
 | Prepare a review | "Help me review this" |
 | Move through a guide | "Next", "back", "undo that", "read that back", "stop" |
-| Cut off an answer | **Esc** twice, or the pause key |
+| Cut off an answer | Talk over it, or press **Esc** twice or the pause key |
 | Change how Jarvis sounds | "Change your voice" (four voices), "talk slower", "talk faster" |
 | Read instead of listen | "Captions only", "talk out loud again", "make the text bigger" |
 | Turn the microphone off or on | **Ctrl+Shift+Space** when Jarvis is quiet (or **Ctrl+Shift+F9** or F10 if another app uses that; Jarvis shows which one when it starts), or say "stop listening" to turn it off |
@@ -169,7 +170,8 @@ Sound, pictures and answers stay on the computer. The overlay, checklists, drawi
 - Everything visible on the main screen is read when a question is asked, including private messages.
 - Anyone near the microphone can be heard. The model is told to ignore talk that is meant for someone else, but it can get this wrong. Pause Jarvis when other people have not agreed to it.
 - It can box text and named buttons, not pictures. Some apps do not give their buttons to Windows, and then only text works.
-- It looks, points and talks. It cannot click or type.
+- It looks, points, talks, scrolls and opens links and tabs on stationhouse.ai when told to. It does not press buttons, and it does not type. Links whose names suggest a change, such as claim, start, submit, post or delete, are left to the contributor.
+- Talking over Jarvis depends on the laptop filtering out its own speakers. In a loud room, **Esc** twice is more reliable.
 
 ---
 

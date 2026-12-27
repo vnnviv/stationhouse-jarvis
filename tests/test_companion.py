@@ -209,7 +209,9 @@ def test_scripts_never_send_or_click():
     text = " ".join((Path(desktop.__file__).parent / "windows" / f).read_text() for f in ("overlay.ps1", "worker.ps1", "controls.ps1"))
     assert not re.search(r"SendKeys|mouse_event|Invoke-WebRequest|WebClient|https://", text)
     controls = (Path(desktop.__file__).parent / "windows" / "controls.ps1").read_text()
-    assert not re.search(r"InvokePattern|SetValue|SetFocus|TogglePattern", controls)
+    assert not re.search(r"SetValue|SetFocus|TogglePattern|ExpandCollapse", controls)
+    assert controls.count("$p.Invoke()") == 2 and controls.count("-not (Test-Site $root)") == 2  # a link or Back, on Stationhouse only
+    assert "$T::Hyperlink, $T::TabItem | ForEach" in controls
 
 
 MENU = words("Overview|Activity|Tasks|Posts|Polls|Results")
@@ -517,3 +519,107 @@ def test_it_never_listens_without_a_pause_key():
     desk.escape_twice = lambda *a: None
     c.run()
     assert desk.shown[-1]["state"] == "paused"
+
+
+def test_talking_over_it_is_noticed_but_its_own_voice_is_not():
+    own = [.02, .04, .03, .05, .01] * 40
+    i = companion.Interrupt()
+    assert not any(i.add(b"x", v) for v in own)
+    assert any(i.add(b"x", v) for v in [.25] * 6) and len(i.recent) == 10
+    quiet = companion.Interrupt()  # a laptop that filters out its own speakers
+    assert not any(quiet.add(b"x", v) for v in [.001] * 100 + [.3, .3])  # a click
+    assert any(quiet.add(b"x", v) for v in [.05] * 6)
+
+
+def moves(c, desk, answer=None):
+    done = []
+    look = c.controls.ask
+
+    def ask(**m):
+        if "do" not in m:
+            return look(**m)
+        done.append({k: v for k, v in m.items() if k != "window"})
+        return answer or {"ok": True, "moved": True}
+    c.controls.ask = ask
+    return done
+
+
+@pytest.mark.parametrize("say,to", [("Scroll down.", "down"), ("can you scroll down a bit", "down"), ("Scroll up please", "up"), ("scroll", "down"),
+                                    ("go to the top", None), ("scroll to the bottom", "bottom"), ("scroll all the way up", "up"), ("keep scrolling", "down"),
+                                    ("page down", "down")])
+def test_scrolling_is_quick_and_silent(say, to):
+    c, desk, model = jarvis("no.")
+    done = moves(c, desk)
+    c.hear(say)
+    if to:
+        assert done == [{"do": "scroll", "to": to}] and not desk.played and not model.sent
+        assert desk.shown[-1]["label"].startswith("Scrolled")
+
+
+def test_opening_a_page_uses_the_link_on_the_screen_then_the_project(home):
+    c, desk, model = jarvis("no.")
+    done = moves(c, desk)
+    c.boards = [("Marin Neuron Hunt", {"id": "marin", "open": [], "mine": [], "review": []})]
+    desk.lines = [MENU]
+    c.hear("open the Tasks tab")
+    assert done == [{"do": "open", "name": "Tasks"}] and desk.shown[-1]["label"] == "Opened Tasks" and not home
+    c.hear("Go to Marin neuron hunt")
+    c.hear("open Stationhouse")
+    assert home == ["https://stationhouse.ai/marin/tasks", guides.SITE] and not model.sent
+    c.hear("go back")
+    assert done[-1] == {"do": "back"}
+
+
+@pytest.mark.parametrize("say", ["click start my own", "Open claim this task", "click on submit review", "press"])
+def test_buttons_that_change_something_are_never_pressed(say):
+    c, desk, _ = jarvis("no.")
+    done = moves(c, desk)
+    c.hear(say)
+    assert not done
+
+
+def test_the_box_moves_with_the_page_and_goes_when_its_words_do(monkeypatch):
+    c, desk, _ = jarvis("ok.")
+    c.lines, c.marked = [list(x) for x in LINES], dict(zip("xywh", LINES[1][1:]))
+    seen = iter([(True, b""), (True, b""), (True, b""), (True, b"")])
+    desk.screen_changed = lambda p, b: next(seen, (False, b""))
+    monkeypatch.setattr(companion.time, "sleep", lambda s: threading.Event().wait(.02))
+    pages = iter([[["Start my own", .7, .2, .1, .03]], [["Other", .1, .1, .1, .03]]])
+    c._read = lambda shot: next(pages)
+    c._keep_box(0, .3)
+    assert [m for m in desk.shown if "mark" in m or "unmark" in m][-2:] == [{"mark": {"x": .7, "y": .2, "w": .1, "h": .03}}, {"unmark": True}]
+
+
+ROUTES = {
+    "answer": ["What is a control?", "Can you explain this page to me?", "What am I looking at?", "Why does this matter?", "I'm confused, where should I begin?",
+               "How does fine-tuning work?", "Is this task hard?", "What's the difference between a control and a baseline?", "Can you summarize this?",
+               "Tell me about this project", "What do I do next?", "How do I join a project?", "Who is working on this?", "What does LoRA mean?",
+               "Can you help me understand this chart?", "Is this result real?", "What happens if I press this?", "I don't understand this part",
+               "Do you think this is a good experiment?", "How long will this take me?", "Go over the results with me", "What's this button do?",
+               "I want to know what this study found", "Can you show me what this means?", "Give me an example of a control", "Take me through this chart",
+               "What did they find?", "Help me understand this task", "Can you review what this says?", "Is my design any good?", "What's the point of this?"],
+    "suggest": ["Can you suggest specific tasks for me?", "What should I work on?", "What can I do?", "Can you recommend a project?", "Find me something to work on",
+                "I'm looking for a task", "Which task is good for a beginner?", "Help me pick a task", "What task fits me?", "Give me a task",
+                "Do you have any tasks for me?", "I need a task", "What tasks would be good for me?", "Can you find a task that I would like?"],
+    "walk": ["Show me around", "Walk me through starting a task", "Show me how to claim a task", "Can you give me a tour?", "Guide me through this step by step",
+             "Walk me through how to start a task"],
+    "design": ["Help me design an experiment", "Let's design something", "Walk me through designing an experiment"],
+    "review": ["Help me review this pull request", "Let's start a review"],
+    "help": ["What can you do?", "Help", "Hey Jarvis", "What can you help me with?", "Hello"],
+    "today": ["What's open on Stationhouse?", "Where was I?"],
+}
+
+
+@pytest.mark.parametrize("route,say", [(r, s) for r, all_ in ROUTES.items() for s in all_])
+def test_everyday_words_go_to_the_right_place(monkeypatch, route, say):
+    c, _, _ = jarvis("ok.")
+    went = []
+    monkeypatch.setattr(c, "answer", lambda t: went.append("answer"))
+    monkeypatch.setattr(c, "suggest", lambda t: went.append("suggest"))
+    monkeypatch.setattr(c, "begin_walk", lambda: went.append("walk"))
+    monkeypatch.setattr(c, "begin", lambda i: went.append("design" if "design" in i.title.lower() else "review"))
+    monkeypatch.setattr(c, "today", lambda: went.append("today"))
+    c.boards = [("Marin", MARIN)]
+    monkeypatch.setattr(c, "welcome", lambda again=False: went.append("help"))
+    c.hear(say)
+    assert went == [route]
