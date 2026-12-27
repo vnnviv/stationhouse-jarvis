@@ -12,8 +12,9 @@ function New-Animation($from, $to, $ms, $ease = $true) {
     $a = New-Object Windows.Media.Animation.DoubleAnimation
     if ($null -ne $from) { $a.From = $from }
     $a.To = $to
+    if (-not [Windows.SystemParameters]::ClientAreaAnimation) { $ms = 1 }  # animations are turned off in Windows Settings
     $a.Duration = New-Object Windows.Duration ([TimeSpan]::FromMilliseconds($ms))
-    if ($ease) { $e = New-Object Windows.Media.Animation.CubicEase; $e.EasingMode = 'EaseInOut'; $a.EasingFunction = $e }
+    if ($ease) { $e = New-Object Windows.Media.Animation.QuinticEase; $e.EasingMode = 'EaseOut'; $a.EasingFunction = $e }  # quick to start, soft to stop
     [Windows.Media.Animation.Timeline]::SetDesiredFrameRate($a, 60)
     $a
 }
@@ -36,14 +37,14 @@ $top = New-Layer (($fullW - 680) / 2) 0 680 260 @"
   <Grid x:Name='orb' Width='22' Height='22' Margin='0,8,0,0' Opacity='.5'>
     <Ellipse><Ellipse.Fill><RadialGradientBrush GradientOrigin='.35,.3'><GradientStop Color='#E9FFF8' Offset='0'/><GradientStop x:Name='core' Color='#3CD6B4' Offset='.45'/><GradientStop Color='#1F5F78' Offset='1'/></RadialGradientBrush></Ellipse.Fill></Ellipse>
   </Grid>
-  <Border x:Name='pill' Opacity='0' Margin='0,3,0,0' CornerRadius='12' Background='#E6F7F5F0' BorderBrush='#30000000' BorderThickness='1' Padding='12,3' HorizontalAlignment='Center'><TextBlock x:Name='label' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='13' FontWeight='SemiBold' Foreground='#1D2420'/></Border>
-  <Border x:Name='bubble' Opacity='0' Margin='0,8,0,0' CornerRadius='18' Background='#EE15191A' Padding='18,10' HorizontalAlignment='Center' MaxWidth='620'><TextBlock x:Name='reply' TextWrapping='Wrap' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='16' LineHeight='23' Foreground='White'/></Border>
+  <Border x:Name='pill' Opacity='0' Margin='0,4,0,0' CornerRadius='13' Background='#F81C1C1E' BorderBrush='#2EFFFFFF' BorderThickness='1' Padding='13,4' HorizontalAlignment='Center'><TextBlock x:Name='label' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='13' FontWeight='SemiBold' Foreground='#F5F5F7'/></Border>
+  <Border x:Name='bubble' Opacity='0' Margin='0,8,0,0' CornerRadius='22' Background='#F81C1C1E' BorderBrush='#2EFFFFFF' BorderThickness='1' Padding='20,12' HorizontalAlignment='Center' MaxWidth='620'><TextBlock x:Name='reply' TextWrapping='Wrap' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='16' LineHeight='23' Foreground='#F5F5F7'/></Border>
 </StackPanel>
 "@
 # The checklist, at the top right.
 $side = New-Layer ($fullW - 316) 84 300 420 @"
-<Border x:Name='card' Opacity='0' VerticalAlignment='Top' CornerRadius='16' Background='#EE15191A' Padding='16,12'>
-  <StackPanel><TextBlock x:Name='title' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='13' FontWeight='SemiBold' Foreground='#9FE8D3' Margin='0,0,0,6' TextTrimming='CharacterEllipsis'/><StackPanel x:Name='rows'/></StackPanel>
+<Border x:Name='card' Opacity='0' VerticalAlignment='Top' CornerRadius='22' Background='#F81C1C1E' BorderBrush='#2EFFFFFF' BorderThickness='1' Padding='18,14'>
+  <StackPanel><TextBlock x:Name='title' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='13' FontWeight='SemiBold' Foreground='#A1A1A6' Margin='0,0,0,8' TextTrimming='CharacterEllipsis'/><StackPanel x:Name='rows'/></StackPanel>
 </Border>
 "@
 $card = $side.FindName('card'); $title = $side.FindName('title'); $rows = $side.FindName('rows')
@@ -51,13 +52,14 @@ function Set-List($list) {
     $title.Text = $list.title
     $rows.Children.Clear()
     foreach ($i in $list.items) {
-        $t = New-Object Windows.Controls.TextBlock
-        $t.Height = 25; $t.FontSize = 14.5; $t.TextTrimming = 'CharacterEllipsis'
-        $t.FontFamily = New-Object Windows.Media.FontFamily 'Segoe UI Variable Text, Segoe UI'
-        $sign, $colour = switch ($i[1]) { 'done' { [char]0x2713, '#8FD9B6' } 'now' { [char]0x25CF, '#FFFFFF' } default { [char]0x25CB, '#A9B2AF' } }
-        $t.Text = "$sign  $($i[0])"
-        $t.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($colour))
-        if ($i[1] -eq 'now') { $t.FontWeight = 'SemiBold' }
+        $colour, $sign = switch ($i[1]) {
+            'done' { '#A1A1A6', "<Ellipse Fill='#3CD6B4'/><Path Data='M4.6,8.4 L7,10.8 L11.4,5.6' Stroke='#10201B' StrokeThickness='1.7' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round'/>" }
+            'now' { '#F5F5F7', "<Ellipse Stroke='#F5F5F7' StrokeThickness='1.6'/><Ellipse Fill='#F5F5F7' Margin='4.5'/>" }
+            default { '#D1D1D6', "<Ellipse Stroke='#7C7C80' StrokeThickness='1.6'/>" }
+        }
+        $t = [Windows.Markup.XamlReader]::Parse("<DockPanel $ns Height='28'><Grid Width='16' Height='16' Margin='0,0,10,0' VerticalAlignment='Center'>$sign</Grid><TextBlock VerticalAlignment='Center' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='14.5' Foreground='$colour' TextTrimming='CharacterEllipsis'/></DockPanel>")
+        $t.Children[1].Text = "$($i[0])"  # other people's words are set as text, never read as markup
+        if ($i[1] -eq 'now') { $t.Children[1].FontWeight = 'SemiBold' }
         [void]$rows.Children.Add($t)
     }
     Set-Fade $card 1
@@ -65,7 +67,7 @@ function Set-List($list) {
 # The box around the thing Jarvis is talking about.
 $ink = New-Layer 0 0 $fullW $fullH @"
 <Canvas>
-  <Border x:Name='box' Opacity='0' CornerRadius='10' BorderThickness='2.5' BorderBrush='#3CD6B4' Background='#263CD6B4' SnapsToDevicePixels='True'/>
+  <Border x:Name='box' Opacity='0' CornerRadius='12' BorderThickness='2.5' BorderBrush='#3CD6B4' Background='#263CD6B4' SnapsToDevicePixels='True'/>
 </Canvas>
 "@
 $orb = $top.FindName('orb'); $core = $top.FindName('core')
@@ -92,7 +94,7 @@ function Set-Guiding($on) {
     $c = if ($on) { $script:modeColour } else { '#3CD6B4' }
     $brush = New-Object Windows.Media.BrushConverter
     $box.BorderBrush = $brush.ConvertFromString($c); $box.Background = $brush.ConvertFromString('#26' + $c.Substring(1))
-    $pill.BorderBrush = $brush.ConvertFromString($(if ($on) { $c } else { '#30000000' }))
+    $pill.BorderBrush = $brush.ConvertFromString($(if ($on) { $c } else { '#2EFFFFFF' }))
     $edges = if ($doing) { $doingColour, '#E0CCFF', $doingColour } elseif ($on) { $guideColour, '#FFDC94', $guideColour } else { '#3CD6B4', '#58A6FF', '#3CD6B4' }
     foreach ($s in $strips) {
         foreach ($i in 0..2) { $s.FindName('paint').Fill.GradientStops[$i].Color = [Windows.Media.ColorConverter]::ConvertFromString($edges[$i]) }
@@ -104,7 +106,7 @@ function Set-Mark($m) {
     $to = @(($m.x * $fullW - $pad), ($m.y * $fullH - $pad), ($m.w * $fullW + 2 * $pad), ($m.h * $fullH + 2 * $pad))
     $parts = [Windows.Controls.Canvas]::LeftProperty, [Windows.Controls.Canvas]::TopProperty, [Windows.FrameworkElement]::WidthProperty, [Windows.FrameworkElement]::HeightProperty
     foreach ($i in 0..3) {
-        if ($script:boxed) { $box.BeginAnimation($parts[$i], (New-Animation $null $to[$i] 380)) }
+        if ($script:boxed) { $box.BeginAnimation($parts[$i], (New-Animation $null $to[$i] 480)) }
         else { $box.BeginAnimation($parts[$i], $null); $box.SetValue($parts[$i], [double]$to[$i]) }
     }
     $script:boxed = $true
@@ -119,7 +121,7 @@ function Set-Marks($marks) {
     $brush = New-Object Windows.Media.BrushConverter; $wait = 0
     foreach ($m in $marks) {
         $b = New-Object Windows.Controls.Border
-        $b.CornerRadius = New-Object Windows.CornerRadius 10; $b.BorderThickness = New-Object Windows.Thickness 2.5
+        $b.CornerRadius = New-Object Windows.CornerRadius 12; $b.BorderThickness = New-Object Windows.Thickness 2.5
         $b.BorderBrush = $brush.ConvertFromString('#3CD6B4'); $b.Background = $brush.ConvertFromString('#1A3CD6B4')
         $b.Width = $m.w * $fullW + 16; $b.Height = $m.h * $fullH + 16
         [Windows.Controls.Canvas]::SetLeft($b, $m.x * $fullW - 8); [Windows.Controls.Canvas]::SetTop($b, $m.y * $fullH - 8)
@@ -127,8 +129,8 @@ function Set-Marks($marks) {
         $t.Text = $m.name; $t.FontSize = 13; $t.FontWeight = 'SemiBold'; $t.Foreground = $brush.ConvertFromString('#10201B')
         $t.FontFamily = New-Object Windows.Media.FontFamily 'Segoe UI Variable Text, Segoe UI'
         $tag = New-Object Windows.Controls.Border
-        $tag.Child = $t; $tag.CornerRadius = New-Object Windows.CornerRadius 9; $tag.Background = $brush.ConvertFromString('#3CD6B4')
-        $tag.Padding = New-Object Windows.Thickness 9, 2, 9, 3
+        $tag.Child = $t; $tag.CornerRadius = New-Object Windows.CornerRadius 11; $tag.Background = $brush.ConvertFromString('#3CD6B4')
+        $tag.Padding = New-Object Windows.Thickness 10, 2, 10, 3
         # The tag sits to the right of its box, where it hides no words, or at the end inside it when there is no room.
         $tag.Measure((New-Object Windows.Size 400, 60)); $right = $m.x * $fullW + $m.w * $fullW + 16
         if ($right + $tag.DesiredSize.Width -gt $fullW - 8) { $right = $fullW - $tag.DesiredSize.Width - 8 }
