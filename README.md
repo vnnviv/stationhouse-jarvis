@@ -152,7 +152,7 @@ More things to say during a session:
 - **"Who cites this?" and "What does it build on?"** Jarvis looks at up to 25 papers that cite the one they are on, or that it cites. A sentence that answers the question is added as a quote, checked like the others.
 - **"Has anyone tried this?"** Jarvis takes the contributor's last note, or the idea they name, and looks for earlier work that did the same. It shows the closest ones with a sentence from each. Finding none is never called proof that an idea is new.
 - **"Compare the two."** Jarvis puts two sources side by side: what they studied, what they found and what limits it. Each part is one of the source's own sentences, or a note that the part it read doesn't say. The contributor judges the difference.
-- **"Read the whole paper."** For papers on arXiv that have a web version, Jarvis reads all of it, and later answers use the parts that fit the question.
+- **"Read the whole paper."** Jarvis reads all of it: arXiv's web version or PDF, or the free copy that OpenAlex knows of. Later answers use the parts that fit the question.
 - **"Continue my research."** Opens the last saved question with the contributor's notes, and offers to search again.
 
 1. **A question.** Typed or spoken.
@@ -181,7 +181,7 @@ Some of this is enforced by the program and does not depend on the model:
 | [Wikipedia](https://www.wikipedia.org) | Background |
 | [Marginalia](https://marginalia-search.com) | Independent websites. Its shared key is often busy. A personal one can be set as `MARGINALIA_KEY` |
 | [Hacker News search](https://hn.algolia.com/api) | Web pages people shared there, used when Marginalia is busy |
-| A link the contributor adds | One web page. PDFs are not read |
+| A link the contributor adds | One web page or PDF. A PDF that is a scan has no words to read |
 
 **Where the thinking happens.** On this computer, unless the contributor turns on the online model on the research page. That is meant for laptops without the free memory that `qwen3.5:4b` needs, which was about 5 GB on the laptop described above. It uses the open model [gpt-oss-120b](https://huggingface.co/openai/gpt-oss-120b) (Apache-2.0) through [Groq](https://console.groq.com/docs/rate-limits), with the contributor's own free key.
 

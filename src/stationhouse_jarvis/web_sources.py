@@ -6,6 +6,7 @@ None of these services needs an account.
 from __future__ import annotations
 
 import html
+import io
 import ipaddress
 import json
 import os
@@ -14,6 +15,7 @@ import socket
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,6 +24,7 @@ from html.parser import HTMLParser
 
 AGENT = "stationhouse-jarvis/0.1 (open-source research helper)"
 MAX_PAGE = 2_000_000
+MAX_PDF, MOST_PAGES, MOST_SECONDS = 25_000_000, 80, 40  # a long paper is about 40 pages
 
 
 class WebError(RuntimeError):
@@ -61,13 +64,20 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
 def fetch(url: str, headers: dict | None = None, timeout: float = 10) -> tuple[str, str]:
     """A page's kind and text."""
+    kind, letters, body = _get(url, headers, timeout, MAX_PAGE)
+    try:
+        return kind, body.decode(letters, "replace")
+    except LookupError:  # a page that names an alphabet nobody knows
+        return kind, body.decode("utf-8", "replace")
+
+
+def _get(url: str, headers: dict | None, timeout: float, most: int) -> tuple[str, str, bytes]:
     # Quote anything a person pasted that isn't allowed in an address, such as a space or an accent.
     url = urllib.parse.quote(url.strip(), safe="%/:=&?~#+!$,;'@()*[]")
     req = urllib.request.Request(_public(url), headers={"User-Agent": AGENT, **(headers or {})})
     try:
         with urllib.request.build_opener(_Redirects).open(req, timeout=timeout) as r:
-            kind = r.headers.get_content_type()
-            return kind, r.read(MAX_PAGE).decode(r.headers.get_content_charset() or "utf-8", "replace")
+            return r.headers.get_content_type(), r.headers.get_content_charset() or "utf-8", r.read(most)
     except urllib.error.HTTPError as e:
         try:
             spent = e.code == 429 and b"daily_budget" in e.read(5000)  # how OpenAlex says it
@@ -106,7 +116,7 @@ def _openalex(path: str, **what) -> dict:
 
 
 def _works(**what) -> list:
-    data = _openalex("", select="id,doi,display_name,publication_year,abstract_inverted_index,primary_location,cited_by_count,is_retracted,authorships", **what)
+    data = _openalex("", select="id,doi,display_name,publication_year,abstract_inverted_index,primary_location,cited_by_count,is_retracted,authorships,best_oa_location", **what)
     out = []
     for w in data.get("results") or []:
         order = sorted((at, word) for word, spots in (w.get("abstract_inverted_index") or {}).items() for at in spots)
@@ -118,6 +128,7 @@ def _works(**what) -> list:
         out.append({"where": "Paper", "title": _clean(w.get("display_name")), "url": url, "date": str(w.get("publication_year") or ""),
                     "about": ", ".join(filter(None, facts)), "text": _clean(re.sub(r"\$\$|\\(?=%)", "", " ".join(word for _, word in order))), "retracted": bool(w.get("is_retracted")), "id": str(w.get("id") or "").rsplit("/", 1)[-1],
                     "authors": [n for a in w.get("authorships") or [] if (n := _clean((a.get("author") or {}).get("display_name")))], "venue": _clean((place.get("source") or {}).get("display_name")),
+                    "pdf": (w.get("best_oa_location") or {}).get("pdf_url") or place.get("pdf_url") or "",
                     "doi": re.sub(r"^https?://(dx\.)?doi\.org/", "", str(w.get("doi") or ""))})
     return out
 
@@ -261,8 +272,12 @@ class _Text(HTMLParser):
 def page(url: str, most: int = 60_000) -> dict:
     """One page by its link."""
     kind, body = fetch(url)
+    if kind == "application/pdf" or body.startswith("%PDF-"):
+        name, text = pdf(url)
+        host = urllib.parse.urlsplit(url).hostname or ""
+        return {"where": "Website", "title": name or host, "url": url, "date": "", "about": f"{host}, a PDF", "text": text[:most]}
     if kind not in ("text/html", "application/xhtml+xml", "text/plain", "text/markdown"):
-        raise WebError("I can only read web pages, not files such as PDFs. For a paper, try the link to its abstract.")
+        raise WebError("I can only read web pages and PDFs, not other files.")
     if "html" not in kind:
         name, text = "", body
     else:
@@ -279,17 +294,65 @@ def page(url: str, most: int = 60_000) -> dict:
     return {"where": "Website", "title": name or host, "url": url, "date": "", "about": host, "text": text[:most]}
 
 
+def pdf(url: str) -> tuple[str, str]:
+    """The title and the words of a PDF, with each paragraph on one line and without the reference list."""
+    import pypdf  # here, because it is only needed for this
+
+    _, _, body = _get(url, None, 30, MAX_PDF + 1)
+    if len(body) > MAX_PDF:
+        raise WebError("That PDF is too large for me to read.")
+    try:
+        file, until, pages = pypdf.PdfReader(io.BytesIO(body)), time.monotonic() + MOST_SECONDS, []
+        for one in list(file.pages[:MOST_PAGES]):
+            pages.append(one.extract_text() or "")
+            if time.monotonic() > until:
+                break
+        name = _clean(str((file.metadata or {}).get("/Title") or ""))
+    except Exception as e:  # a broken file can fail in many ways
+        print(f"reading a PDF: {type(e).__name__}", file=sys.stderr)
+        raise WebError("I couldn't read that PDF. It may be damaged or locked.") from None
+    text = _paragraphs(pages)
+    if len(text) < 200:
+        raise WebError("I found no words in that PDF. It may be a scan.")
+    return name if len(name.split()) > 1 else "", text
+
+
+def _paragraphs(pages: list) -> str:
+    """PDFs break every line where it ends on paper. Join them again, and cut the text into parts of a few sentences."""
+    lines = [" ".join(line.split()) for one in pages for line in one.splitlines()]
+    end = next((i for i in range(len(lines) - 1, len(lines) // 3, -1) if re.fullmatch(r"(\d+\.? )?(references|bibliography)", lines[i], re.I)), len(lines))
+    often = {line for line in set(lines) if len(pages) > 3 and lines.count(line) > len(pages) / 2}  # what is on top of every page
+    text = "\n".join(line for line in lines[:end] if line and line not in often and not re.fullmatch(r"[\d\W]+", line))
+    text = re.sub(r"(?<=[a-z])-\n(?=[a-z])", "", text).replace("\n", " ")
+    text = re.sub(r"[\ufb00-\ufb06]", lambda m: unicodedata.normalize("NFKC", m[0]), text)
+    out, part = [], ""
+    for s in re.split(r"(?<=[.!?])\s+(?=[\"'(\[A-Z0-9])", text):
+        if len(part) + len(s) > 700 and part:
+            out.append(part)
+            part = ""
+        part = f"{part} {s}".strip()
+    return "\n".join([*out, part])
+
+
 _ARXIV = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})|10\.48550/arxiv\.(\d{4}\.\d{4,5})", re.I)
 
 
-def whole_paper(url: str) -> str:
-    """All of a paper, where it can be read as a web page. arXiv has one for most papers since the end of 2023."""
-    if not (m := _ARXIV.search(url)):
-        raise WebError("I can only read whole papers that are on arXiv, and this one isn't.")
-    try:
-        return page(f"https://arxiv.org/html/{m[1] or m[2]}", 200_000)["text"]
-    except WebError as e:
-        raise WebError(f"I couldn't get the whole paper. {e}") from None
+def whole_paper(url: str, file: str = "") -> str:
+    """All of a paper: arXiv's web version, which keeps its order best, then its PDF, then the free PDF that OpenAlex knows of (`file`)."""
+    tries = []
+    if m := _ARXIV.search(url):
+        tries = [lambda: page(f"https://arxiv.org/html/{m[1] or m[2]}", 200_000)["text"], lambda: pdf(f"https://arxiv.org/pdf/{m[1] or m[2]}")[1]]
+    if file.startswith("https://"):
+        tries.append(lambda: pdf(file)[1])
+    if not tries:
+        raise WebError("I know of no free copy of the whole paper.")
+    for n, get in enumerate(tries, 1):
+        try:
+            return get()[:300_000]
+        except WebError as e:
+            if n == len(tries):
+                raise WebError(f"I couldn't get the whole paper. {e}") from None
+    return ""
 
 
 def look(words: str) -> tuple[list, list]:

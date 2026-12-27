@@ -527,20 +527,20 @@ def test_a_thought_that_starts_like_a_question_is_kept(studying, kind, noted):
 
 def test_a_whole_paper_is_read_only_when_asked_and_used_for_the_next_question(studying, monkeypatch):
     c, desk, s = studying
-    monkeypatch.setattr(web_sources, "whole_paper", lambda url: "Intro words that say nothing much here.\n" * 400 + "We tested 12 models with 300 prompts each in every run.")
+    monkeypatch.setattr(web_sources, "whole_paper", lambda url, file: "Intro words that say nothing much here.\n" * 400 + "We tested 12 models with 300 prompts each in every run.")
     c.hear("Read the whole paper")
     assert "read all of it" in said(desk)[-1]
     c.hear("How many models did they test?")
     assert "12 models with 300 prompts" in c.jarvis.sent[-1][-1]["content"] and len(c.jarvis.sent[-1][-1]["content"]) < 9000
 
 
-def test_only_arxiv_papers_are_read_whole(monkeypatch):
+def test_a_whole_paper_comes_from_arxiv_when_it_is_there(monkeypatch):
     seen = []
     monkeypatch.setattr(web_sources, "page", lambda url, most=0: seen.append(url) or {"text": "words"})
     for url in ("https://arxiv.org/abs/2310.13548", "https://arxiv.org/pdf/2310.13548v2", "https://doi.org/10.48550/arXiv.2310.13548"):
         assert web_sources.whole_paper(url) == "words"
     assert set(seen) == {"https://arxiv.org/html/2310.13548"}
-    with pytest.raises(web_sources.WebError, match="arXiv"):
+    with pytest.raises(web_sources.WebError, match="no free copy"):
         web_sources.whole_paper("https://example.org/2310.13548")
 
 

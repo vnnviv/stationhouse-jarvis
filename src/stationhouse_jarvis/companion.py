@@ -1461,7 +1461,7 @@ class Companion:
         if not source.get("whole"):
             self.show("thinking", "Reading the whole paper")
             try:
-                source["whole"] = web_sources.whole_paper(source["url"])
+                source["whole"] = web_sources.whole_paper(source["url"], source.get("pdf") or "")
             except web_sources.WebError as e:
                 self.say(f"{e} Say, open it, to read it yourself.", None)
                 return self.rest()
