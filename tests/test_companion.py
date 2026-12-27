@@ -84,6 +84,9 @@ class Desk:
     def screen_width(self):
         return 1536
 
+    def front_window(self):
+        return None
+
     def photograph(self, path):
         Path(path).write_bytes(b"bmp")
 
@@ -98,6 +101,9 @@ class Model:
     class voice:
         """The natural voice isn't installed here, so the Windows one is used."""
         save = None
+
+    def prime(self, messages):
+        self.primed = messages
 
     def reply(self, messages):
         self.sent.append(messages)
@@ -198,12 +204,12 @@ def test_scripts_never_send_or_click():
     assert not re.search(r"SendKeys|mouse_event|Invoke-WebRequest|WebClient|https://", text)
 
 
-MENU = words("Overview|Activity|Tasks|Posts|Results")
+MENU = words("Overview|Activity|Tasks|Posts|Polls|Results")
 
 
 def test_a_menu_read_as_one_line_is_split_into_its_buttons():
     parts = guides.segments([MENU])
-    assert [p[0] for p in parts] == ["Overview", "Activity", "Tasks", "Posts", "Results"]
+    assert [p[0] for p in parts] == ["Overview", "Activity", "Tasks", "Posts", "Polls", "Results"]
     assert guides.locate(parts, ("Tasks",))["x"] == parts[2][1]
     assert guides.locate(guides.segments([words("Open to claim|Propose a task")]), ("Open to claim",))["w"] < .2
 
@@ -334,6 +340,21 @@ def test_a_tampered_voice_file_is_refused(monkeypatch, tmp_path):
     with pytest.raises(OSError):
         voice.fetch("voices-v1.0.bin")
     assert not list(tmp_path.iterdir())
+
+
+def test_line_numbers_are_never_spoken():
+    lines = [["Tasks", 0, 0, 0.1, 0.1]] * 3
+    assert companion.aim("Look at the lines marked with [1], [2], and [3].", lines)[0] == "Look at this."
+    assert companion.aim("It has 74 tasks, listed at line [2].", lines)[0] == "It has 74 tasks, listed."
+    assert companion.aim("[2] Open Tasks.", lines)[0] == "Open Tasks."
+    assert companion.aim("You can see it on line 2.", lines) == ("You can see it.", {"x": 0, "y": 0, "w": 0.1, "h": 0.1})
+
+
+def test_only_the_window_in_use_is_read():
+    c, desk, _ = jarvis("ok.")
+    desk.front_window = lambda: (0, 0, 0.5, 1)
+    c.worker.ask = lambda **m: {"lines": [["Here", 0.1, 0.1, 0.1, 0.1], ["Behind", 0.8, 0.1, 0.1, 0.1]]}
+    assert [x[0] for x in c._read("none.bmp")] == ["Here"]
 
 
 def test_the_words_named_beat_a_wrong_number():

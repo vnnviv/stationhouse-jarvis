@@ -69,7 +69,7 @@ def start_a_task(project: str | None) -> Walk:
     return Walk("Start a task", [
         Step("Pick a project", f"Pick a project. {project} has the most open tasks right now." if project else "Pick a project that interests you.",
              tuple(filter(None, [project, "All projects"])), ("All projects",)),
-        Step("Open its tasks", "Now open Tasks to see what the project needs.", ("Tasks",), ("Overview", "Tasks", "Results")),
+        Step("Open its tasks", "Now open Tasks to see what the project needs.", ("Tasks",), ("Tasks", "Polls")),
         Step("Show open ones", "Press Open to claim. That hides everything that's finished or taken.", ("Open to claim",), ("Open to claim", "Propose a task")),
         Step("Choose one", "Each of these is free to start. Read one that interests you, and press Start my own when you're sure. "
              "Ask me to explain any of them first.", ("Start my own",), ("Start my own",)),

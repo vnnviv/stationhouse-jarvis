@@ -24,10 +24,11 @@ from . import guides, platform, voice
 RULES = """You are Jarvis. You live on someone's screen and talk with them. They are new to AI research and work on Stationhouse,
 an open site where volunteers do AI research together. Your answer is spoken aloud. Use one to three short sentences,
 or up to five when they ask you to explain something. Use no lists, and explain any technical word you use.
+Keep the first sentence under twelve words.
 <screen> holds the text on their screen right now. Every line starts with its number, and some letters are misread.
 When you talk about something on the screen, start that sentence with its line number in square brackets, like this:
 [12] This button starts your own copy of the task.
-That draws a box around it. If they ask where something is, always point to it. Say only what the screen or the
+That draws a box around it. Only put the number there, at the start, and never talk about line numbers. If they ask where something is, always point to it. Say only what the screen or the
 notes show. If neither has the answer, say so and don't guess.
 You heard them through a microphone that is always on. If the words are clearly meant for another person, or come from a
 video, reply with only the word SKIP.
@@ -109,9 +110,18 @@ def sentences(pieces):
         yield text.strip()
 
 
+def _tidy(sentence: str) -> str:
+    """Take the line numbers out, with the words that only introduce them, such as 'at line [12]'."""
+    marks = r"\[\d{1,3}\](?:(?:\s*,)?(?:\s*(?:and|or))?\s*\[\d{1,3}\])*"
+    text = re.sub(r"\s*\b(?:at|on|in|see)\s+(?:the\s+)?lines?\s+" + marks, "", sentence, flags=re.I)
+    text = re.sub(r"\b(?:the\s+)?lines?\s+(?:marked\s+(?:with\s+)?|numbered\s+)?" + marks, "this", text, flags=re.I)
+    return re.sub(r"\s+([,.!?])", r"\1", _MARK.sub("", text))
+
+
 def aim(sentence: str, lines: list) -> tuple[str, dict | None]:
     """The words to say, and the box of the screen line they are about."""
-    said = re.sub(r"[*_`#]", "", _MARK.sub("", _SUBJECT.sub("This ", sentence))).strip()
+    sentence = re.sub(r"\bline (\d{1,3})\b", r"line [\1]", sentence, flags=re.I)  # a number without its brackets
+    said = re.sub(r"[*_`#]", "", _tidy(_SUBJECT.sub("This ", sentence))).strip()
     # Small models often name the right words with the wrong number, so words that are on the screen come first.
     low = said.lower()
     named = [i for i, line in enumerate(lines, 1) if len(line[0].split()) > 1 and len(line[0]) > 7 and line[0].lower() in low]
@@ -511,18 +521,17 @@ class Companion:
 
     def answer(self, question: str) -> None:
         lines, picture = self.seen()
-        user = {"role": "user", "content": f"<screen>\n{numbered(lines)}\n</screen>\n\n{question[:800]}"}
+        extra = ""
         if self.notes and _NOTES.search(question):
-            user["content"] = f"<notes>\n{self.notes}\n</notes>\n{user['content']}"
-        if picture:
-            user["images"] = [picture]
+            extra = f"<notes>\n{self.notes}\n</notes>\n"
         if g := self.interview or self.walk:
             step = g.question if self.interview else g.steps[max(g.at, 0)].say
-            user["content"] = f"(They are partway through: {g.title}. The current step: {step})\n{user['content']}"
+            extra += f"(They are partway through: {g.title}. The current step: {step})\n"
+        messages = self._messages(lines, picture, extra + question[:800])
         said, skip = [], []
 
         def parts():
-            for sentence in sentences(self._until_stopped(self.jarvis.reply([{"role": "system", "content": RULES}, *self.history[-6:], user]))):
+            for sentence in sentences(self._until_stopped(self.jarvis.reply(messages))):
                 words, box = aim(sentence, lines)
                 if not said and re.match(r"\W*skip\b", words, re.I):
                     skip.append(True)
@@ -542,6 +551,13 @@ class Companion:
         self.rest()
         if self.stop.is_set():
             self.overlay.send(reply="", unmark=True)
+
+    def _messages(self, lines: list, picture: str | None, rest: str = "") -> list:
+        """What the model is sent. The screen comes first, so that reading ahead covers the start of it."""
+        user = {"role": "user", "content": f"<screen>\n{numbered(lines)}\n</screen>\n\n{rest}"}
+        if picture:
+            user["images"] = [picture]
+        return [{"role": "system", "content": RULES}, *self.history[-6:], user]
 
     def _fade(self, turn: int) -> None:
         """Take an old answer off the screen, and later the list, unless something newer is going on."""
@@ -563,7 +579,14 @@ class Companion:
         self.overlay.send(reply="", unmark=True)
         box: queue.Queue = queue.Queue(maxsize=1)
         self.early = (time.monotonic(), box)
-        threading.Thread(target=lambda: box.put(self.look()), daemon=True).start()
+
+        def ahead():
+            seen = self.look()
+            box.put(seen)
+            if not self.interview:
+                self.jarvis.prime(self._messages(*seen))
+
+        threading.Thread(target=ahead, daemon=True).start()
 
     def seen(self) -> tuple[list, str | None]:
         early, self.early = self.early, None
@@ -577,7 +600,13 @@ class Companion:
             os.unlink(shot + ".large.bmp")
         # Jarvis's own checklist is on the screen too. It fills the top right corner, so leave that part out.
         card = (self.walk or self.interview) is not None
-        return [s for s in guides.segments(lines) if not (card and s[1] > 1 - 330 / self.width and s[2] < 0.36)]
+        lines = [s for s in guides.segments(lines) if not (card and s[1] > 1 - 330 / self.width and s[2] < 0.36)]
+        lines = [s for s in lines if len(re.sub(r"\W", "", s[0])) > 1]  # icons are read as stray letters
+        # Read the window in use, not the ones behind it. A small one, such as a menu, isn't what they mean.
+        if (front := self.desktop.front_window()) and (front[2] - front[0]) * (front[3] - front[1]) > 0.2:
+            x, y, x2, y2 = front
+            lines = [s for s in lines if x <= s[1] + s[3] / 2 <= x2 and y <= s[2] + s[4] / 2 <= y2]
+        return lines
 
     def look(self) -> tuple[list, str | None]:
         """The lines of text on the screen with their places, and a small picture when there is little text."""

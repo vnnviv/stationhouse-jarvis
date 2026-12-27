@@ -62,6 +62,14 @@ class Jarvis:
         """A short answer for speaking aloud, piece by piece."""
         return self._chat(messages, 220)
 
+    def prime(self, messages: list) -> None:
+        """Let the model read the screen while the person is still talking, so that its answer starts sooner."""
+        try:
+            for _ in self._chat(messages, 1):
+                pass
+        except (OSError, platform.StationhouseError) as e:
+            print(f"reading ahead failed: {e}", file=sys.stderr)
+
     def warm(self) -> None:
         """Load both models now, so the first question isn't the slow one."""
         import numpy as np

@@ -113,6 +113,25 @@ def screen_width() -> float:
         user.SetThreadDpiAwarenessContext(before)
 
 
+def front_window() -> tuple | None:
+    """Where the window in use is, as shares of the main screen (left, top, right, bottom)."""
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    user.SetThreadDpiAwarenessContext.argtypes, user.SetThreadDpiAwarenessContext.restype = [ctypes.c_void_p], ctypes.c_void_p
+    user.GetForegroundWindow.restype = wintypes.HWND
+    user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    before = user.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    try:
+        r, w, h = wintypes.RECT(), user.GetSystemMetrics(0), user.GetSystemMetrics(1)
+        hwnd = user.GetForegroundWindow()
+        if not hwnd or not user.GetWindowRect(hwnd, ctypes.byref(r)):
+            return None
+        return r.left / w, r.top / h, r.right / w, r.bottom / h
+    finally:
+        user.SetThreadDpiAwarenessContext(before)
+
+
 def photograph(path: str) -> None:
     """Save a picture of the main screen, at its real size, as a BMP file."""
     from ctypes import wintypes
