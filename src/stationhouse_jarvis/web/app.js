@@ -180,6 +180,12 @@ function researchPage(first) {
       const one = pickOne(first, "First source"), two = pickOne(second, "Second source");
       out.push(section(s.compared?.rows.length ? "Compare two others" : "Compare two sources", el("div", { className: "row" }, one, two, button("Put them side by side", () => one.value !== two.value ? run({ do: "compare", one: +one.value, two: +two.value }) : two.focus()))));
     }
+    if (s.table?.rows.length) out.push(section("Your papers in a table, word for word", el("div", { className: "side", tabIndex: 0, role: "region", ariaLabel: "Your papers in a table" }, el("table", {}, el("thead", {}, el("tr", {}, ["Source", "What they studied", "What they found", "What limits it", s.table.own].filter(Boolean).map((h) => el("th", { scope: "col" }, h)))),
+      el("tbody", {}, s.table.rows.map((r) => el("tr", {}, el("th", { scope: "row" }, link(s.sources[r.source].title, s.sources[r.source].url) || s.sources[r.source].title), [r.tested, r.found, r.limit, ...(s.table.own ? [r.own] : [])].map((t) => el("td", {}, t ? `\u201c${t}\u201d` : el("span", { className: "quiet" }, "Not in the part I read")))))))), el("p", { className: "quiet" }, "Jarvis picks the sentences and can pick a wrong one. When you save, this goes in a file that Excel and Google Sheets open.")));
+    if (s.sources.length && s.step === "ready") {
+      const own = el("input", { type: "text", maxLength: 80, "aria-label": "One more column", placeholder: "One more column, if you like: which models" });
+      out.push(section(s.table ? "Make the table again" : "Put your papers in a table", el("div", { className: "row" }, own, button("Make the table", () => run({ do: "table", own: own.value.trim() })))));
+    }
     const t = s.tried;
     if (t) out.push(section("Has someone tried your idea?", el("p", {}, `Your idea: \u201c${t.idea}\u201d`), t.rows.length ? el("ul", {}, t.rows.map((x) => el("li", {}, el("strong", {}, x.how === "same" ? "Looks the same: " : "Close: "), link(x.title, x.link) || x.title, x.date ? ` (${x.date})` : "", x.quote ? el("blockquote", {}, x.quote) : null)))
       : el("p", {}, `None of the ${t.looked} I looked at seemed like it. That doesn't prove it's new.`), t.why ? el("p", { className: "quiet" }, t.why) : null, el("p", { className: "quiet" }, `Searched ${t.web ? "Stationhouse and papers" : "Stationhouse only"} for: ${t.searches.join(", ")}. Jarvis judges how close they are, and can get it wrong.`)));

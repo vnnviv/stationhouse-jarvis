@@ -133,6 +133,7 @@ _TRIED = re.compile(_POLITE + r"(?:(?:(?:has|did|have)|(?:check|see|find out) (?
 _CITE = re.compile(_POLITE + r"(?:how (?:do|would|should|can) i (?:cite|reference) (?:it|this|that)\b.*|(?:cite|reference) (?:it|this|that)\b.*|who (?:wrote|made|are the authors of) (?:it|this|that)\b.*)\W*$", re.I)
 _COMPARE = re.compile(_POLITE + r"(?:(?:help me )?compare\b.*\b(?:two|both|them|these|those|papers?|sources?|quotes?|studies)\b.*|(?:put|show|see)\b.*\bside by side|"
                       r"(?:how (?:do|are) (?:they|these|those|the two)(?: \w+){0,2} differ\w*|what(?:'s| is) the difference between (?:them|these|those|the two)\b.*))\W*$", re.I)
+_TABLE = re.compile(_POLITE + r"(?:make|build|create|give|put|show|fill|lay)\b.{0,40}?\b(?:table|spreadsheet|sheet)\b(?: (?:of|for|from) (?:them|these|those|the|my|all)(?: \w+){0,3}?)?(?:,? (?:with|and add|showing|that shows|including)(?: a column (?:for|with|of|about))? (?P<own>.{3,80}?))?\W*$", re.I)
 _SETUP = re.compile(r"\b(set ?up|get|download|install|finish) (your|jarvis'?s?) (own )?(ai|a\.i\.|model|brain)\b", re.I)
 _NO = re.compile(r"^\W*(no|nope|nah|don'?t|do not|leave it|not now|discard)\b", re.I)
 _ONLY = re.compile(r"\b(only|just) stationhouse\b|\bstationhouse only\b", re.I)
@@ -1350,7 +1351,7 @@ class Companion:
                     s.save()
                     self.left, self.following = s.turn, False
                     self.overlay.send(unlist=True)
-                    self.say("Saved in Documents, Stationhouse, Research." + (" The references are next to it, in a file that Zotero and Overleaf can read." if s.used() else "") + self._onward(s.question), None)
+                    self.say("Saved in Documents, Stationhouse, Research." + (" The references are next to it, in a file that Zotero and Overleaf can read." if s.used() else "") + (" So is your table." if s.table and s.table["rows"] else "") + self._onward(s.question), None)
                 except OSError as e:
                     print(f"saving: {e}", file=sys.stderr)
                     self.say("I couldn't write the file. Your notes are still here, so try again.", None)
@@ -1415,6 +1416,9 @@ class Companion:
             return True
         if m := _TRIED.match(text):
             self.tried(m["idea"] or "")
+            return True
+        if m := _TABLE.match(text):
+            self.lay_out(m["own"] or "")
             return True
         if _COMPARE.match(text):
             self.compare(text)
@@ -1609,6 +1613,33 @@ class Companion:
             f"It says: \u201c{best['quote']}\u201d" if best["quote"] else "",
             f"There {'is one more' if more == 1 else f'are {more} more'} on the research page." if more else "",
             "What would yours show that this one doesn't? Doing it again to check it is a real contribution too."]))
+        self.rest()
+
+    def lay_out(self, own: str) -> None:
+        """Fill in a table of what they found. It is for looking at, so only what to notice is said."""
+        s = self.session
+        if not s.sources:
+            self.say("There are no papers here yet. Ask me a research question first.", None)
+            return self.rest()
+        s.lay_out(own)
+        turn, shown, until = s.turn, "", time.monotonic() + 600
+        self.say(f"I'm putting your sources in a table{', with ' + own if own else ''}. Every cell is a sentence from the source itself.", None)
+        while s.step == "looking" and s.turn == turn and not self.stop.is_set() and time.monotonic() < until:
+            if s.doing != shown:
+                shown = s.doing
+                self.show("thinking", shown)
+            time.sleep(0.1)
+        got = s.table
+        if self.stop.is_set() or s.step != "ready" or s.turn != turn or not got:
+            return self.rest()
+        if not (many := len(got["rows"])):
+            self.say("I couldn't fill it in just now. The quotes are still here.", None)
+            return self.rest()
+        silent = sum(not r["limit"] for r in got["rows"])
+        self.say_all((words, None) for words in filter(None, [
+            f"The table has {many} {'source' if many == 1 else 'sources'}. Say, open the research page, to see it.",
+            f"{'It names' if many == 1 else f"{silent} of them {'names' if silent == 1 else 'name'}"} no limits in the part I read, so read {'that one' if silent == 1 else 'those'} with care." if silent else "",
+            "When you save, the table goes in a file for Excel or Google Sheets. Which row surprises you?"]))
         self.rest()
 
     def compare(self, text: str) -> None:

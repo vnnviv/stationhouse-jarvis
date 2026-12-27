@@ -1,6 +1,9 @@
 """A research session, with stand-ins for the model, Stationhouse and the web."""
 import copy
+import csv
+import io
 import json
+import re
 import threading
 import time
 
@@ -561,3 +564,56 @@ def test_picking_up_with_nothing_saved_asks_for_a_question(talk):
     c, desk, _, s = talk
     c.hear("Continue my last research")
     assert "don't have any saved research" in said(desk)[-1] and c.waiting == "question"
+
+
+class Reader(Brain):
+    """Finds each part of a table by its words."""
+    FINDS = {"tested": "We steer|We tried", "found": "40 of 100|did not change", "limit": "12 prompts only", "own": "Random"}
+
+    def choose(self, messages, form, limit=80):
+        if "tested" not in form["properties"]:
+            return super().choose(messages, form, limit)
+        self.sent.append(messages)
+        lines = messages[-1]["content"].split("</source>")[0].splitlines()
+        return {k: next((int(x.split(".")[0]) for x in lines if re.search(self.FINDS[k], x)), 0) for k in form["properties"]}
+
+
+def test_the_table_holds_the_sources_own_sentences_and_opens_in_a_spreadsheet(session):
+    session.jarvis = Reader(**copy.deepcopy(GOOD))
+    session.start(QUESTION)
+    session.look(True, wait=True)
+    session.sources[0] = {**session.sources[0], "title": "=HYPERLINK(1)", "authors": ["A. One", "B. Two"]}
+    out = session.lay_out("random neurons", wait=True)
+    assert out["step"] == "ready" and out["table"]["own"] == "random neurons"
+    texts = {s["title"]: s["text"] for s in session.sources}
+    for r in out["table"]["rows"]:
+        for k in ("tested", "found", "limit", "own"):
+            assert r[k] in texts[session.sources[r["source"]]["title"]]
+    assert "<own>random neurons</own>" in session.jarvis.sent[-1][-1]["content"]
+    session.save()
+    raw = next(session.folder.glob("*.csv")).read_bytes()
+    sheet = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+    assert sheet[0][-2:] == ["random neurons (word for word)", "Read from"] and len(sheet) == len(out["table"]["rows"]) + 1
+    first = next(r for r in sheet if "HYPERLINK" in r[0])
+    assert first[0].startswith("'=") and first[1] == "A. One; B. Two"
+    session.look(True, wait=True)
+    assert session.table is None
+
+
+def test_no_table_without_sources(session):
+    session.start(QUESTION)
+    with pytest.raises(ValueError):
+        session.lay_out()
+
+
+@pytest.mark.parametrize("words,own", [("Make a table", None), ("Put them in a table", None), ("Can you make a table of the papers with which models they used?", "which models they used"), ("Make me a spreadsheet of these", None),
+                                       ("make a table, showing how many people took part", "how many people took part"), ("put all of it in a table with a column for the dataset", "the dataset")])
+def test_asking_for_a_table(words, own):
+    assert companion._TABLE.match(words)["own"] == own
+
+
+def test_a_table_by_voice(studying):
+    c, desk, s = studying
+    s.jarvis = Reader(**copy.deepcopy(GOOD))
+    c.hear("Put them in a table with random neurons")
+    assert s.table["own"] == "random neurons" and "Which row surprises you?" in said(desk)[-1]
