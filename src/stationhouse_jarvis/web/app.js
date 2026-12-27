@@ -110,7 +110,7 @@ function researchPage(first) {
     const turn = async (b, body) => { b.disabled = true; again.textContent = ""; try { online = await api("/api/online", JSON.stringify(body)); s = await session(); draw(); } catch (e) { again.textContent = e.message; b.disabled = false; } };
     if (o.on) {
       const off = button("Turn it off", () => turn(off, { on: false })), forget = button("Turn it off and delete my key", () => turn(forget, { on: false, forget: true }));
-      const talk = el("input", { type: "checkbox", id: "talk", checked: o.talk }); talk.addEventListener("change", () => turn(talk, { on: true, talk: talk.checked }));
+      const talk = el("input", { type: "checkbox", role: "switch", id: "talk", checked: o.talk }); talk.addEventListener("change", () => turn(talk, { on: true, talk: talk.checked }));
       box.append(el("h2", {}, `Thinking online, with ${o.service}`),
         el("p", {}, `Your question, your answers, your thoughts and the quotes go to ${o.service}, where the open model ${o.model} reads them. ${o.talk ? "What you ask aloud goes there too, with the words on your screen at that moment. Sound and pictures stay on this computer." : "Your voice and your screen stay on this computer."}`),
         el("label", { className: "choice", htmlFor: "talk" }, talk, el("span", {}, "Also use it when I talk to Jarvis", el("small", { className: "quiet" }, "Each question then sends the words on your screen. Leave this off when private things are open."))),
@@ -300,7 +300,7 @@ const views = {
 async function show(focus = true) {
   const mine = ++turn, [name = "research", ...args] = location.hash.replace(/^#\//, "").split("/").filter(Boolean).map(decodeURIComponent);
   const view = views[name] ? name : "research", i = STOPS.findIndex(([k]) => k === view);
-  $("line").replaceChildren(...STOPS.map(([k, label], j) => el("a", { href: "#/" + k, className: j < i ? "past" : j === i ? "here" : "", ...(j === i ? { "aria-current": "step" } : {}) }, label)));
+  $("line").replaceChildren(...STOPS.map(([k, label], j) => el("a", { href: "#/" + k, className: j === i ? "here" : "", ...(j === i ? { "aria-current": "step" } : {}) }, label)));
   $("main").replaceChildren(el("p", { className: "quiet" }, view === "research" ? "Opening…" : "Getting this from Stationhouse…")); $("ideas").replaceChildren(); pageText = "";
   try {
     const v = await views[view](...args); if (mine !== turn) return;
