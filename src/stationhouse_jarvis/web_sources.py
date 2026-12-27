@@ -155,7 +155,7 @@ class _Text(HTMLParser):
             self.out.append(data)
 
 
-def page(url: str) -> dict:
+def page(url: str, most: int = 60_000) -> dict:
     """One page by its link."""
     kind, body = fetch(url)
     if kind not in ("text/html", "application/xhtml+xml", "text/plain", "text/markdown"):
@@ -173,7 +173,17 @@ def page(url: str) -> dict:
     if len(text) < 200:
         raise WebError("I couldn't find readable text on that page. It may need a sign-in.")
     host = urllib.parse.urlsplit(url).hostname or ""
-    return {"where": "Website", "title": name or host, "url": url, "date": "", "about": host, "text": text[:60000]}
+    return {"where": "Website", "title": name or host, "url": url, "date": "", "about": host, "text": text[:most]}
+
+
+def whole_paper(url: str) -> str:
+    """All of a paper, where it can be read as a web page. arXiv has one for most papers since the end of 2023."""
+    if not (m := re.search(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})|10\.48550/arxiv\.(\d{4}\.\d{4,5})", url, re.I)):
+        raise WebError("I can only read whole papers that are on arXiv, and this one isn't.")
+    try:
+        return page(f"https://arxiv.org/html/{m[1] or m[2]}", 200_000)["text"]
+    except WebError as e:
+        raise WebError(f"I couldn't get the whole paper. {e}") from None
 
 
 def look(words: str) -> tuple[list, list]:
