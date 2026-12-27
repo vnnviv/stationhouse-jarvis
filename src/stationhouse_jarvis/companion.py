@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import collections
+import concurrent.futures
 import json
 import os
 import queue
@@ -22,8 +23,9 @@ from pathlib import Path
 from . import guides, platform, voice
 
 RULES = """You are Jarvis. You live on someone's screen and talk with them. They are new to AI research and work on Stationhouse,
-an open site where volunteers do AI research together. You are spoken Your answer is spoken aloud. Use one to three short sentences,
+an open site where volunteers do AI research together. Your answer is spoken aloud. Use one to three short sentences,
 or up to five when they ask you to explain something. Use no lists, and explain any technical word you use.
+<task>, when it is there, is the full Stationhouse task on their screen. Trust it over the screen for what the task asks.
 <screen> holds the text on their screen right now. Every line starts with its number, and some letters are misread.
 When you talk about something on the screen, start that sentence with its line number in square brackets, like this:
 [12] This button starts your own copy of the task.
@@ -56,6 +58,10 @@ _SIZE = re.compile(r"\b(bigger|larger|smaller)\b.*\b(text|captions?|letters|word
 _VOICE = re.compile(r"\b(change|switch|different|another|new|other)\b.*\bvoice\b", re.I)
 _SPEED = re.compile(r"\b(talk|speak|go|say it|read)\b.*\b(slower|faster)\b|^\W*(slower|faster)\W*$", re.I)
 _MARK = re.compile(r"\[(\d{1,3})\]\s*")
+_WHERE = re.compile(r"^\W*(?:(?:hey |ok(?:ay)? )?jarvis\W+)?(?:where(?:'s| is| are)|show me|point (?:to|at)|find|highlight)\s+(?:the |my |a )?"
+                    r"(.{2,50}?)(?:\s+(?:button|link|tab|menu|icon|box))?\W*$", re.I)
+_UNFINISHED = re.compile(r"(\b(and|but|so|because|or|the|a|an|to|um+|uh+|with|of|for|if|then|my|about|is)\W*|,|\u2026|\.\.\.|-)\s*$", re.I)
+_TASK = re.compile(r"\b(?:task|number)\W{0,3}(\d{1,5})\b", re.I)
 _NOTES = re.compile(r"station ?house|task|project|work on|conspiracy|marin|neuron|research", re.I)
 
 
@@ -134,6 +140,10 @@ class Companion:
         self.jarvis, self.guide_url, self.desktop = jarvis, guide_url, desktop
         self.overlay = desktop.Helper("overlay.ps1")
         self.worker = desktop.Helper("worker.ps1")
+        self.controls = desktop.Helper("controls.ps1")
+        self.scanning, self.address = threading.Lock(), ""
+        self.pool = concurrent.futures.ThreadPoolExecutor(2)
+        self.tasks: dict = {}  # tasks already looked up, or on their way
         self.width = desktop.screen_width()
         desktop.click_through(self.overlay.process.pid)
         self.phrases, self.history, self.notes = Phrases(), [], ""
@@ -268,6 +278,11 @@ class Companion:
             self.added = ""
             try:
                 text = self.jarvis.words(sound)
+                while _UNFINISHED.search(text) and self._more():
+                    text, self.added = f"{text} {self.added}", ""
+                    self.stop.clear()
+                if self.stop.is_set() and not self.added:  # they said stop instead of going on
+                    text = ""
                 self.hear(text)
                 while self.added:  # said while it was thinking
                     text, self.added = f"{text} {self.added}", ""
@@ -280,6 +295,16 @@ class Companion:
                 self.busy.clear()
                 self.turn += 1
                 threading.Thread(target=self._fade, args=(self.turn,), daemon=True).start()
+
+    def _more(self, wait: float = 2.0) -> bool:
+        """They stopped in the middle of a sentence, so give them time to go on."""
+        self.show("listening", "Go on")
+        until = time.monotonic() + wait
+        while time.monotonic() < until and not self.stop.is_set():
+            if self.phrases.speaking:
+                until = time.monotonic() + wait
+            time.sleep(0.05)
+        return bool(self.added)
 
     def hear(self, text: str) -> None:
         text = text.strip()
@@ -300,7 +325,22 @@ class Companion:
         self.show("thinking", short(text))
         if self.interview and not _ASKS.search(text):
             return self.write_down(text)
-        self.answer(text)
+        if not self._where(text):
+            self.answer(text)
+
+    def _where(self, text: str) -> bool:
+        """Box something they named. The words are on the screen, so there's no need to wait for the model."""
+        if not (m := _WHERE.match(text)):
+            return False
+        looked = self.seen()
+        if box := guides.locate(looked[0], (m[1],)):
+            self.say("Right here.", box)
+            self.rest()
+            return True
+        box = queue.Queue(maxsize=1)  # not found: the model gets the same look
+        box.put(looked)
+        self.early = (time.monotonic(), box)
+        return False
 
     def _setting(self, text: str) -> bool:
         if _QUIETER.search(text) or _LOUDER.search(text):
@@ -509,9 +549,12 @@ class Companion:
 
     def answer(self, question: str) -> None:
         lines, picture = self.seen()
-        user = {"role": "user", "content": f"<screen>\n{numbered(lines)}\n</screen>\n\n{question[:800]}"}
+        about = self._task(question, wait=8)
+        user = {"role": "user", "content": f"<screen>\n{numbered(lines, 2500 if about else 5000)}\n</screen>\n\n{question[:800]}"}
         if self.notes and _NOTES.search(question):
             user["content"] = f"<notes>\n{self.notes}\n</notes>\n{user['content']}"
+        if about:
+            user["content"] = f"<task>\n{about}\n</task>\n{user['content']}"
         if picture:
             user["images"] = [picture]
         if g := self.interview or self.walk:
@@ -541,6 +584,30 @@ class Companion:
         if self.stop.is_set():
             self.overlay.send(reply="", unmark=True)
 
+    def _task(self, question: str = "", wait: float = 0) -> str:
+        """The task they are looking at or named, as Stationhouse has it: complete, and not misread from the screen."""
+        rows = [(b["id"], t) for _, b in self.boards if b.get("id") for k in ("mine", "open", "review") for t in b.get(k, [])]
+        named = _TASK.search(question)
+        page = re.sub(r"^https?://|[?#].*$|/$", "", self.address)
+        hits = [(p, t) for p, t in rows if (t.get("task") == int(named[1]) if named else page and page == re.sub(r"^https?://|/$", "", t.get("url") or ""))]
+        if len(hits) != 1:  # a number can belong to two projects
+            return ""
+        project, row = hits[0]
+        key = (project, row["task"])
+        if key not in self.tasks:
+            self.tasks[key] = self.pool.submit(platform.full_task, *key)
+        if not wait:
+            return ""
+        try:
+            t = self.tasks[key].result(timeout=wait)
+        except (platform.StationhouseError, concurrent.futures.TimeoutError) as e:
+            if self.tasks[key].done():
+                del self.tasks[key]  # try again next time
+            print(f"task {key}: {type(e).__name__}", file=sys.stderr)
+            return ""
+        owners = ", ".join(filter(None, t.get("owners", []))) or "nobody"
+        return f"Task {t['task']} in {project}: {t['title']}. State: {t['state']}. Taken by: {owners}.\n{t['description'][:2500]}"
+
     def _fade(self, turn: int) -> None:
         """Take an old answer off the screen, and later the list, unless something newer is going on."""
         for wait, clear in ((8, {"reply": "", "unmark": True}), (17, {"unlist": True})):
@@ -561,7 +628,7 @@ class Companion:
         self.overlay.send(reply="", unmark=True)
         box: queue.Queue = queue.Queue(maxsize=1)
         self.early = (time.monotonic(), box)
-        threading.Thread(target=lambda: box.put(self.look()), daemon=True).start()
+        threading.Thread(target=lambda: (box.put(self.look()), self._task()), daemon=True).start()
 
     def seen(self) -> tuple[list, str | None]:
         early, self.early = self.early, None
@@ -570,12 +637,42 @@ class Companion:
         return self.look()
 
     def _read(self, shot: str) -> list:
+        scan = self._scan()
         lines = self.worker.ask(do="read", path=shot, large=shot + ".large.bmp")["lines"]
         if os.path.exists(shot + ".large.bmp"):
             os.unlink(shot + ".large.bmp")
         # Jarvis's own checklist is on the screen too. It fills the top right corner, so leave that part out.
         card = (self.walk or self.interview) is not None
-        return [s for s in guides.segments(lines) if not (card and s[1] > 1 - 330 / self.width and s[2] < 0.36)]
+        lines = guides.with_controls(guides.segments(lines), scan())
+        return [s for s in lines if not (card and s[1] > 1 - 330 / self.width and s[2] < 0.36)]
+
+    def _scan(self, limit: float = 1.5):
+        """Ask Windows for the real buttons while the picture is being read. A slow window is left to the picture alone."""
+        out: queue.Queue = queue.Queue(maxsize=1)
+        began = time.monotonic()
+
+        def ask():
+            try:
+                out.put(self.controls.ask(window=self.desktop.front_window()))
+            except (OSError, ValueError) as e:
+                print(f"buttons: {e}", file=sys.stderr)
+                out.put({})
+            finally:
+                self.scanning.release()
+
+        def wait() -> list:
+            try:
+                got = out.get(timeout=max(0.05, limit - (time.monotonic() - began)))
+            except queue.Empty:
+                got = {}
+            self.address = got.get("address") or ""
+            return got.get("controls") or []
+
+        if not self.scanning.acquire(blocking=False):  # the last window is still answering
+            self.address = ""
+            return lambda: []
+        threading.Thread(target=ask, daemon=True).start()
+        return wait
 
     def look(self) -> tuple[list, str | None]:
         """The lines of text on the screen with their places, and a small picture when there is little text."""
@@ -653,7 +750,7 @@ class Companion:
             parts = []
             for p in platform.projects()["items"]:
                 try:
-                    b = platform.board(p["id"])
+                    b = {"id": p["id"], **platform.board(p["id"])}
                     self.boards.append((p["title"], b))
                 except platform.StationhouseError:
                     continue

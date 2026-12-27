@@ -122,6 +122,23 @@ def _join(words: list) -> list:
     return [" ".join(w[0] for w in words), x, y, max(w[1] + w[3] for w in words) - x, max(w[2] + w[4] for w in words) - y]
 
 
+def with_controls(lines: list, controls: list, extra: int = 25) -> list:
+    """Give each button its true edges, and add the ones that have no readable words, such as icons."""
+    lines = [line[:5] for line in lines]
+    added = []
+    for name, x, y, w, h in controls:
+        name = " ".join(name.split())
+        if not _plain(name) or len(name) > 80 or w * h > 0.2 or not (0 <= x and x + w <= 1.001 and 0 <= y and y + h <= 1.001):
+            continue
+        inside = [i for i, (_, a, b, c, d) in enumerate(lines) if x <= a + c / 2 <= x + w and y <= b + d / 2 <= y + h]
+        same = [i for i in inside if _plain(lines[i][0]) == _plain(name)]
+        if same:
+            lines[same[0]] = [lines[same[0]][0], x, y, w, h]
+        elif not inside and len(added) < extra and [name, x, y, w, h] not in added:
+            added.append([name, x, y, w, h])
+    return lines + added
+
+
 def _plain(text: str) -> str:
     return re.sub(r"[^\w ]+", "", text).strip().lower()
 

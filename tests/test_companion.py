@@ -66,10 +66,12 @@ class Desk:
                 desk.shown.append(m)
 
             def ask(self, **m):
-                desk.asked.append(m["do"])
-                if m["do"] == "read":
+                desk.asked.append(m.get("do"))
+                if m.get("do") == "read":
                     return {"lines": [*desk.lines, ["word " * 30, 0, .5, 1, 1]] if desk.much else desk.lines}
-                if m["do"] == "speak":
+                if "window" in m:
+                    return {"controls": desk.buttons, "address": desk.address}
+                if m.get("do") == "speak":
                     with wave.open(m["to"], "wb") as w:
                         w.setparams((1, 2, 16000, 0, "NONE", ""))
                         w.writeframes(b"\0" * 320)
@@ -77,9 +79,13 @@ class Desk:
                     Path(m["to"]).write_bytes(b"jpg")
                 return {"ok": True}
         self.Helper, self.much, self.lines = Helper, True, LINES
+        self.buttons, self.address = [], ""
 
     def click_through(self, pid):
         return 6
+
+    def front_window(self):
+        return 7
 
     def screen_width(self):
         return 1536
@@ -194,8 +200,10 @@ def test_app_names():
 
 
 def test_scripts_never_send_or_click():
-    text = " ".join((Path(desktop.__file__).parent / "windows" / f).read_text() for f in ("overlay.ps1", "worker.ps1"))
+    text = " ".join((Path(desktop.__file__).parent / "windows" / f).read_text() for f in ("overlay.ps1", "worker.ps1", "controls.ps1"))
     assert not re.search(r"SendKeys|mouse_event|Invoke-WebRequest|WebClient|https://", text)
+    controls = (Path(desktop.__file__).parent / "windows" / "controls.ps1").read_text()
+    assert not re.search(r"InvokePattern|SetValue|SetFocus|TogglePattern", controls)
 
 
 MENU = words("Overview|Activity|Tasks|Posts|Results")
@@ -334,3 +342,69 @@ def test_a_tampered_voice_file_is_refused(monkeypatch, tmp_path):
     with pytest.raises(OSError):
         voice.fetch("voices-v1.0.bin")
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("ask", ["Where is start my own?", "Jarvis, show me the Start my own button.", "point to start my own"])
+def test_naming_something_on_the_screen_boxes_it_without_the_model(ask):
+    c, desk, model = jarvis("no.")
+    desk.buttons = [["Start my own", .69, .49, .12, .05], ["Settings", .9, .01, .02, .03]]
+    c.hear(ask)
+    assert not model.sent and [m["mark"] for m in desk.shown if m.get("mark")] == [{"x": .69, "y": .49, "w": .12, "h": .05}]
+    c.hear("where's settings?")  # an icon: no words to read, but Windows knows its name
+    assert not model.sent and desk.shown[-2]["mark"]["x"] == .9
+
+
+def test_something_not_on_the_screen_goes_to_the_model_with_one_look():
+    c, desk, model = jarvis("I can't see that here.")
+    c.hear("where is the export menu?")
+    assert len(model.sent) == 1 and desk.asked.count("read") == 1
+
+
+def test_a_slow_window_does_not_hold_up_the_answer():
+    c, desk, _ = jarvis("ok.")
+    gate = threading.Event()
+    c.controls.ask = lambda **m: gate.wait(5) and {"controls": [], "address": "x"}
+    began = companion.time.monotonic()
+    assert c._scan(.1)() == [] and c._scan()() == [] and companion.time.monotonic() - began < 1
+    gate.set()
+
+
+def task_board(monkeypatch, n=1):
+    asked = []
+
+    def full(project, number):
+        asked.append((project, number))
+        return {"task": number, "title": "Curate data", "state": "open", "owners": [], "description": "Collect 200 rows."}
+    monkeypatch.setattr(platform, "full_task", full)
+    row = {"task": 214, "title": "Curate data", "url": "https://stationhouse.ai/cb/tasks/214"}
+    return asked, [(f"P{i}", {"id": f"p{i}", "open": [row], "mine": [], "review": []}) for i in range(n)]
+
+
+def test_the_open_task_is_read_from_stationhouse_once(monkeypatch):
+    c, desk, model = jarvis("ok.")
+    asked, c.boards = task_board(monkeypatch)
+    desk.address = "stationhouse.ai/cb/tasks/214?tab=files"
+    c.hear("what does this ask for?")
+    c.hear("how long is it?")
+    assert asked == [("p0", 214)] and all("Collect 200 rows." in m[-1]["content"] for m in model.sent)
+    desk.address = "example.com"
+    c.hear("what does this ask for?")
+    assert "<task>" not in model.sent[-1][-1]["content"]
+    c.hear("explain task 214 to me")
+    assert "Collect 200 rows." in model.sent[-1][-1]["content"]
+
+
+def test_a_task_number_in_two_projects_is_not_guessed(monkeypatch):
+    c, _, model = jarvis("ok.")
+    asked, c.boards = task_board(monkeypatch, 2)
+    c.hear("explain task 214 to me")
+    assert not asked and "<task>" not in model.sent[0][-1]["content"]
+
+
+def test_an_unfinished_sentence_gets_time_to_go_on():
+    c, _, _ = jarvis("ok.")
+    assert c._more(.05) is False
+    threading.Timer(.1, lambda: (setattr(c, "added", "the second one"), c.stop.set())).start()
+    assert c._more(3) is True
+    assert companion._UNFINISHED.search("Can you explain the") and companion._UNFINISHED.search("I want to...")
+    assert not companion._UNFINISHED.search("Can you explain this?")

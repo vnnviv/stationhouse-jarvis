@@ -129,6 +129,7 @@ There is no window and no button. A small light at the top of the screen shows t
 | To do this | Say or press |
 | --- | --- |
 | Ask something | Just say it. More words added while Jarvis is thinking change the question |
+| Find something on the screen | "Where is Settings?", "show me the Tasks tab" |
 | See what is open | "What can I work on?" |
 | Be shown where to go | "Walk me through starting a task" |
 | Plan an experiment aloud | "Help me design an experiment" |
@@ -154,14 +155,15 @@ The steps and questions are fixed, so they do not depend on the language model. 
 | --- | --- |
 | Hearing | The microphone stays open while the light is on. Sound is held in memory, turned into words by `faster-whisper`, and dropped. Jarvis stops listening while another app, such as a call, uses the microphone. |
 | Seeing | One picture of the main screen is taken when someone starts to speak, read by the text reader built into Windows, and deleted. While the task guide is open, a new picture is compared with the last one about every second. The picture itself goes to the model only when the screen has little text. |
-| Pointing | The model names a numbered line of the text it was given, and Jarvis draws a box around that line. |
+| Pointing | Windows gives the exact edges and names of buttons, links and tabs in the front window, the same way it does for screen readers. When someone names one of them, the box appears without asking the language model. For other questions, the model names a numbered line of the text it was given, and Jarvis draws a box around that line. What is typed into a box is not read this way, except the browser's address bar. |
+| Knowing the task | When the browser shows a Stationhouse task, or someone says its number, Jarvis reads the full task from Stationhouse instead of relying on the text on the screen. |
 | Speaking | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open speech model (Apache-2.0), through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). It is downloaded once, about 205 MB. A Windows voice is used if it cannot run. |
 
 Sound, pictures and answers stay on the computer. The overlay, checklists, drawing on the screen, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
 
 - Everything visible on the main screen is read when a question is asked, including private messages.
 - Anyone near the microphone can be heard. The model is told to ignore talk that is meant for someone else, but it can get this wrong. Pause Jarvis when other people have not agreed to it.
-- It can box text, not pictures or icons without words.
+- It can box text and named buttons, not pictures. Some apps do not give their buttons to Windows, and then only text works.
 - It looks, points and talks. It cannot click or type.
 
 ---
