@@ -137,7 +137,7 @@ There is no window and no button. A small light at the top of the screen shows t
 | Cut off an answer | **Esc** twice, or the pause key |
 | Change how Jarvis sounds | "Change your voice" (four voices), "talk slower", "talk faster" |
 | Read instead of listen | "Captions only", "talk out loud again", "make the text bigger" |
-| Turn the microphone off or on | **Ctrl+Alt+J** when Jarvis is quiet (or **Ctrl+Alt+M**, P or L if another app uses J; Jarvis shows which one when it starts), or say "stop listening" to turn it off |
+| Turn the microphone off or on | **Ctrl+Shift+Space** when Jarvis is quiet (or **Ctrl+Shift+F9** or F10 if another app uses that; Jarvis shows which one when it starts), or say "stop listening" to turn it off |
 | Clear the screen | "Never mind" |
 | Open the research screen | "Open the guide" |
 | Close Jarvis | "Goodbye Jarvis" |

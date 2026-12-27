@@ -253,9 +253,10 @@ def pause_key(pressed, chosen) -> None:
     from ctypes import wintypes
 
     user = ctypes.WinDLL("user32")
-    # Ctrl+Alt with a letter, trying the next one when another app already has it
-    key = next((k for k in "JMPL" if user.RegisterHotKey(None, 1, 0x0001 | 0x0002 | 0x4000, ord(k))), None)
-    chosen(key and f"Ctrl+Alt+{key}")
+    # Not Ctrl+Alt: voice typing apps such as Wispr Flow can catch Alt before Windows sees it.
+    codes = {"Space": 0x20, "F9": 0x78, "F10": 0x79}
+    key = next((k for k, code in codes.items() if user.RegisterHotKey(None, 1, 0x0002 | 0x0004 | 0x4000, code)), None)
+    chosen(key and f"Ctrl+Shift+{key}")
     if key is None:
         return
     message = wintypes.MSG()
