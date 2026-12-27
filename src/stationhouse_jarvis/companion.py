@@ -250,7 +250,7 @@ class Companion:
         self.bar = desktop.Helper("type.ps1")
         self.bar.patient()
         self.front: int | None = None  # the window they were in when they started typing
-        self.scanning, self.address = threading.Lock(), ""
+        self.scanning, self.address, self.scanned = threading.Lock(), "", None
         self.pool = concurrent.futures.ThreadPoolExecutor(2)
         self.tasks: dict = {}  # tasks already looked up, or on their way
         self.width = desktop.screen_width()
@@ -599,7 +599,8 @@ class Companion:
         if not (m := _WHERE.match(text)):
             return False
         looked = self.seen()
-        if box := guides.locate(looked[0], (m[1],)):
+        whole = re.sub(r"[^\w)]+$", "", text[m.start(1):])  # the word "button" can be part of the name
+        if box := guides.locate(looked[0], (whole, m[1])):
             self.say("Right here.", box)
             self.rest()
             return True
@@ -1138,11 +1139,17 @@ class Companion:
     def _scan(self, limit: float = 1.5):
         """Ask Windows for the real buttons while the picture is being read. A slow window is left to the picture alone."""
         out: queue.Queue = queue.Queue(maxsize=1)
-        began = time.monotonic()
+        began, window = time.monotonic(), self.front or self.desktop.front_handle()
+        if window != self.scanned:  # a window that is asked for the first time answers slowly
+            limit *= 2
 
         def ask():
             try:
-                out.put(self.controls.ask(window=self.front or self.desktop.front_handle()))
+                if window != self.scanned:  # a browser only prepares its page's buttons once someone asks
+                    self.controls.ask(window=window)
+                    time.sleep(0.4)
+                out.put(self.controls.ask(window=window))
+                self.scanned = window
             except (OSError, ValueError) as e:
                 print(f"buttons: {e}", file=sys.stderr)
                 out.put({})

@@ -70,8 +70,8 @@ function Move-Page($window, $to) {
     $p = $best.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern); $keep = [Windows.Automation.ScrollPattern]::NoScroll
     $before = $p.Current.VerticalScrollPercent
     switch ($to) {
-        'top' { $p.SetScrollPercent($keep, 0) }
-        'bottom' { $p.SetScrollPercent($keep, 100) }
+        'top' { $p.SetScrollPercent($keep, 0); return @{ ok = $true; moved = ($before -gt 0.1) } }
+        'bottom' { $p.SetScrollPercent($keep, 100); return @{ ok = $true; moved = ($before -lt 99.9) } }
         default {
             # In small steps, so the page glides instead of jumping.
             $far = if ($p.Current.VerticalViewSize -ge 100) { 0 } else { 80 * $p.Current.VerticalViewSize / (100 - $p.Current.VerticalViewSize) }

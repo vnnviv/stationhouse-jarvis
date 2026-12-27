@@ -309,12 +309,12 @@ def escape_twice(pressed, wanted) -> None:
 
 
 def screen_changed(path: str, before: bytes | None) -> tuple[bool, bytes]:
-    """Compare a few thousand points of a saved picture with the last one, which is far quicker than reading it."""
+    """Compare some points of a saved picture with the last one, which is far quicker than reading it."""
     with open(path, "rb") as f:
-        now = f.read()[54::4 * 997]
+        now = f.read()[54::4 * 97]
     if before is None or len(before) != len(now):
         return True, now
-    return sum(abs(a - b) > 24 for a, b in zip(before, now)) > len(now) * 0.02, now
+    return sum(abs(a - b) > 24 for a, b in zip(before, now)) > len(now) * 0.003, now
 
 
 def play(path: str, seconds: float, stop: threading.Event) -> None:
