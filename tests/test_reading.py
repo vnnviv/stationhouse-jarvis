@@ -75,7 +75,7 @@ def test_other_windows_are_left_out():
 
 
 def test_the_title_is_the_big_print_and_otherwise_the_window():
-    big = [("Do kind words help", .2, 0, .5, .035), ("Chatbots?", .3, .045, .2, .035)]
+    big = [("Do kind words help", .2, 0, .5, .035), ("Chatbots?", .3, .045, .2, .035), ("Ann One, Bo Two, Cy Three", .2, .075, .4, .03)]
     assert read([*big, *((t, x, y + .1, w, h) for t, x, y, w, h in page(1))]).title() == "Do kind words help Chatbots?"
     for name in ("kind-words.pdf - Personal - Microsoft\u200b Edge", "kind-words.pdf - Google Chrome", "kind-words.pdf - Adobe Acrobat Reader (64-bit)", "kind-words.pdf and 3 more pages - Personal - Microsoft Edge"):
         assert read(page(1), name).title() == "kind-words"

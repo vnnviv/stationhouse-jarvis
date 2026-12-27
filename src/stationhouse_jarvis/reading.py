@@ -113,10 +113,10 @@ class Paper:
     def title(self) -> str:
         rows = [r for r in self._kept() if r[2] < self.first]
         usual = statistics.median(r[4] for r in rows) if rows else 0
-        big = sorted((r for r in rows if len(r[0].split()) > 1 and r[4] > 1.3 * usual), key=lambda r: -r[4])
+        big = sorted((r for r in rows if len(r[0].split()) > 1 and r[0].count(",") < 2 and r[4] > 1.3 * usual), key=lambda r: -r[4])
         if big:
-            near = sorted((r for r in rows if r[4] > 0.75 * big[0][4] and abs(r[2] - big[0][2]) < 5 * big[0][4]), key=lambda r: r[2])
-            words = " ".join(r[0] for r in near)
+            near = sorted((r for r in rows if r[0].count(",") < 2 and r[4] > 0.75 * big[0][4] and abs(r[2] - big[0][2]) < 5 * big[0][4]), key=lambda r: r[2])
+            words = " ".join(r[0] for r in near)  # the names of the authors may be nearly as big
             if 3 <= len(words.split()) <= 40:
                 return words
         name = re.sub(r"\s+(?:and \d+ more pages?\b.*)$|\s+[-\u2013\u2014|]\s+(?:[^-\u2013\u2014|]*\b(?:Edge|Chrome|Firefox|Brave|Opera|Acrobat|Reader|Foxit|SumatraPDF|Word|Profile \d+|Personal|Work)\b.*)$", "", self.name).strip()
