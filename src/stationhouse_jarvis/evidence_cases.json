@@ -132,7 +132,7 @@
   ]
  },
  {
-  "split": "held",
+  "split": "tune",
   "question": "Does asking a model to think step by step improve its answers?",
   "idea": "I expect it helps on hard questions.",
   "sentences": [
@@ -163,7 +163,7 @@
   ]
  },
  {
-  "split": "held",
+  "split": "tune",
   "question": "Can people tell text written by AI from text written by a person?",
   "idea": "Probably not very well.",
   "sentences": [
@@ -194,7 +194,7 @@
   ]
  },
  {
-  "split": "held",
+  "split": "tune",
   "question": "Why do language models make up facts?",
   "idea": "Maybe they were never trained to say they don't know.",
   "sentences": [
@@ -225,7 +225,7 @@
   ]
  },
  {
-  "split": "held",
+  "split": "tune",
   "question": "How should I check that an AI judge scores answers fairly?",
   "idea": "Compare it with people somehow.",
   "sentences": [
@@ -251,6 +251,134 @@
    },
    {
     "text": "We use an AI judge to score 12,000 replies.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "held",
+  "question": "Does more training data always make a language model better?",
+  "idea": "I guess more is always better.",
+  "sentences": [
+   {
+    "text": "Removing repeated pages cut the data by a third, and the model still scored higher.",
+    "answers": true
+   },
+   {
+    "text": "Scores kept rising as the data doubled, but each doubling helped less than the one before.",
+    "answers": true
+   },
+   {
+    "text": "With the same number of steps, a model trained on ten times more text was no better at spelling.",
+    "answers": true
+   },
+   {
+    "text": "Training data is the text that a model learns from.",
+    "answers": false
+   },
+   {
+    "text": "We collect 4 billion words from books and forums.",
+    "answers": false
+   },
+   {
+    "text": "The company bought more data centers last year.",
+    "answers": false
+   },
+   {
+    "text": "The training took six weeks on 512 chips.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "held",
+  "question": "Do people learn less when an AI tutor gives them the answers?",
+  "idea": "Probably yes, they stop thinking.",
+  "sentences": [
+   {
+    "text": "Students who could copy the tutor's answers scored 17% lower on a later test without it.",
+    "answers": true
+   },
+   {
+    "text": "When the tutor gave hints instead of answers, the later test scores were the same as without a tutor.",
+    "answers": true
+   },
+   {
+    "text": "Adults who asked for full answers remembered fewer steps a week later.",
+    "answers": true
+   },
+   {
+    "text": "Many schools now allow AI tutors in class.",
+    "answers": false
+   },
+   {
+    "text": "We build a tutor that answers questions about algebra.",
+    "answers": false
+   },
+   {
+    "text": "Students rated the tutor 4.5 out of 5 for friendliness.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "held",
+  "question": "Can the order of answer choices change what a language model picks?",
+  "idea": "No, it should pick the best one.",
+  "sentences": [
+   {
+    "text": "Moving the right answer from A to D lowered the score of every model by 8 to 20 points.",
+    "answers": true
+   },
+   {
+    "text": "One large model gave the same answer in 97% of cases whatever the order was.",
+    "answers": true
+   },
+   {
+    "text": "Multiple choice tests list several answers and ask for one.",
+    "answers": false
+   },
+   {
+    "text": "We shuffle the choices three times for each question.",
+    "answers": false
+   },
+   {
+    "text": "Shoppers often choose the first product on a list.",
+    "answers": false
+   },
+   {
+    "text": "The test has 57 subjects, from law to physics.",
+    "answers": false
+   }
+  ]
+ },
+ {
+  "split": "held",
+  "question": "Why might a result from one AI model not hold for another?",
+  "idea": "They were trained on different things.",
+  "sentences": [
+   {
+    "text": "The effect vanished in the second model because its training data had been filtered.",
+    "answers": true
+   },
+   {
+    "text": "Models of different sizes stored the same fact in different layers, so an edit that worked in one failed in the other.",
+    "answers": true
+   },
+   {
+    "text": "We release the code for both models.",
+    "answers": false
+   },
+   {
+    "text": "The second model has 32 billion parameters.",
+    "answers": false
+   },
+   {
+    "text": "Results are reported as averages over five runs.",
+    "answers": false
+   },
+   {
+    "text": "The first model scored 71% on the test.",
     "answers": false
    }
   ]

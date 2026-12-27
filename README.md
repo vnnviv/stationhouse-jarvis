@@ -1,16 +1,17 @@
 # Stationhouse Jarvis
 
-An open assistant for doing research on Stationhouse. It listens, looks at the screen, answers aloud, points, and, when allowed, presses and types. The models are open and run on the contributor's own computer.
+An open voice assistant for doing research on [Stationhouse](https://stationhouse.ai). It listens, looks at the screen, answers aloud, points, and, when allowed, presses and types. It also brings up a next step by itself, one at a time. The models are open and run on the contributor's own computer.
+
+It helps someone think, search and check. It does not write their research for them.
 
 ## Contents
 
+- [Quick start](#quick-start)
 - [Background](#background)
 - [Status and scope](#status-and-scope)
-- [Setup on Windows](#setup-on-windows)
 - [A research session](#a-research-session)
 - [The research screen](#the-research-screen)
 - [Jarvis on the screen](#jarvis-on-the-screen)
-- [Asking by voice](#asking-by-voice)
 - [Choosing the model](#choosing-the-model)
 - [Related work](#related-work)
 - [Development](#development)
@@ -18,11 +19,39 @@ An open assistant for doing research on Stationhouse. It listens, looks at the s
 
 ---
 
+## Quick start
+
+Needed: Windows 11, [Git](https://git-scm.com), [uv](https://docs.astral.sh/uv/getting-started/installation/), [Ollama](https://ollama.com/download), a Stationhouse account, and about 5.5 GB of free memory for the model. In PowerShell:
+
+```powershell
+git clone https://github.com/vnnviv/stationhouse-jarvis
+cd stationhouse-jarvis
+uv venv
+uv pip install ".[voice]" git+https://github.com/Station-House/stationhouse-cli
+ollama pull qwen3.5:4b
+.venv\Scripts\python -m stationhouse_cli.cli login
+.venv\Scripts\python -m stationhouse_jarvis.app
+```
+
+A small light appears at the top of the screen, and Jarvis says hello. Then just talk. Good first things to say:
+
+- "I have a research question."
+- "Can you suggest a task for me?"
+- "What does this page want me to do?"
+
+**Ctrl+Shift+Space** turns the microphone off and on. The first start downloads the speech and voice models once.
+
+- **Without a microphone, or on a Mac or Linux:** add `--guide-only` to the last line. Only the research page opens, in the browser.
+- **With a built-in graphics chip:** add `--graphics`. On one laptop, answers then started 2 to 3 times sooner.
+- **With too little memory:** an open model can run online with a free key. It is off until someone turns it on. See [A research session](#a-research-session).
+
+---
+
 ## Background
 
 [Stationhouse](https://stationhouse.ai) is an open AI research community. Its [command-line tool](https://github.com/Station-House/stationhouse-cli) already lists projects, tasks, pull requests and findings, but the tool server built into it covers design review and direct messages only. This project adds the missing part: a tool server that lets an assistant answer "what can I work on?".
 
-It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a community assistant derived from Stanford's [OpenJarvis](https://github.com/open-jarvis/OpenJarvis). All data comes from the official Stationhouse tool, with the contributor's own sign-in.
+It started as an add-on for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a community assistant derived from Stanford's [OpenJarvis](https://github.com/open-jarvis/OpenJarvis), and still [works there](docs/openultron.md). All data comes from the official Stationhouse tool, with the contributor's own sign-in.
 
 ---
 
@@ -35,12 +64,12 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 - Six read-only tools: `list_projects`, `open_tasks`, `read_task`, `prs_to_review`, `latest_research`, `design_guide`.
 - A **model test** of 18 questions: 10 that need one specific tool, 4 **negative controls** that need no tool, and 4 that ask for something the assistant is not able to do.
 - **Jarvis on the screen** (Windows): it listens without a button, answers aloud, and puts a box around the thing it is talking about.
+- **Offers**: when Jarvis starts, when a Stationhouse page stays open, and after a research session, it may suggest one next step.
 - **Screen control** (Windows, off until allowed): it presses buttons, types the person's words, opens apps and websites, and works through a goal in several steps.
-- Typed questions through `ultron ask` and `ultron chat`.
+- An **evidence test** of 75 labelled sentences: does a model tell an answer from a sentence that only sounds like one?
 
 **Not implemented**
 
-- The floating desktop orb. OpenUltron's orb does not load tool servers, so a question spoken to it does not reach these tools. `ultron chat --voice` uses the same code as typed chat and is expected to work, but it has not been tried with a microphone.
 - Anything that changes Stationhouse without the contributor. The tools are read-only. On Stationhouse, screen control only points at such buttons, and the contributor presses them. Jarvis does not write design-review answers or incident assessments.
 - A tested choice of model for research sessions. The 18 questions below cover tool choice only, and no measured results exist yet for the quality of a session's answers.
 - Fine-tuning. Jarvis knows Stationhouse by reading its project pages each time it starts. The language model itself has not been trained on them.
@@ -54,43 +83,6 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 | Asks for something it cannot do | 4 of 4 | 51% to 100% | 33 s |
 
 These scores cover choosing a tool, not explaining what the tool returns. In two informal tries on live data, this model's explanation of a project update was muddled, so its answers should be checked against the page. In the last group, one reply invented a Stationhouse command that does not exist. The questions in this run spelled one project id as `conspiracy-bench`; it has since been corrected to `conspiracybench`. Automated tests use the real Stationhouse tool with local stand-ins for the platform and the model.
-
----
-
-## Setup on Windows
-
-Run these in PowerShell, from this folder. `uv` and OpenUltron must already be installed.
-
-```powershell
-uv tool install git+https://github.com/Station-House/stationhouse-cli
-uv tool install .
-stationhouse login
-
-copy config\mcp-servers.json $HOME\.openjarvis\
-xcopy /E /I config\personas\stationhouse $HOME\.openjarvis\personas\stationhouse
-```
-
-Then add the lines in `config\config-snippet.toml` to `$HOME\.openjarvis\config.toml`. If that file already has a `[tools.mcp]` section, or an `mcp-servers.json` already exists, merge them by hand.
-
-Install [Ollama](https://ollama.com/download), then ask a question from the OpenUltron folder:
-
-```powershell
-ollama pull qwen3.5:4b
-uv run ultron ask -e ollama -m qwen3.5:4b -a orchestrator --persona stationhouse "What can I work on in conspiracybench?"
-```
-
-`--persona stationhouse` matters. OpenUltron does not pass a tool server's own instructions to the model, so the persona file is what tells the model its limits.
-
-If Windows Smart App Control blocks `stationhouse.exe` or `stationhouse-jarvis.exe` because they are unsigned, both can run through Python instead. Smart App Control stays on, but it does not check these two programs, so do this only if you trust their source:
-
-```powershell
-uv venv
-uv pip install . git+https://github.com/Station-House/stationhouse-cli
-.venv\Scripts\python -m stationhouse_cli.cli login
-.venv\Scripts\python -m stationhouse_jarvis.bench qwen3.5:4b
-```
-
-In `mcp-servers.json`, set `"command"` to the full path of `.venv\Scripts\python.exe`, with each `\` written as `\\`, and `"args"` to `["-m", "stationhouse_jarvis.server"]`.
 
 ---
 
@@ -153,9 +145,10 @@ Some of this is enforced by the program and does not depend on the model:
 
 **Where the thinking happens.** On this computer, unless the contributor turns on the online model on the research page. That is meant for laptops without the free memory that `qwen3.5:4b` needs, which was about 5 GB on the laptop described above. It uses the open model [gpt-oss-120b](https://huggingface.co/openai/gpt-oss-120b) (Apache-2.0) through [Groq](https://console.groq.com/docs/rate-limits), with the contributor's own free key.
 
-- What goes to Groq: the question, the answers to Jarvis's questions, the thoughts and the quotes. What does not: sound, the screen, and every question outside a research session.
+- What goes to Groq: the question, the answers to Jarvis's questions, the thoughts and the quotes.
 - Groq says it does not keep this text by default, and may keep logs for up to 30 days to look into errors or abuse. This can be switched off in its [data controls](https://console.groq.com/settings/data-controls).
 - The free plan has a daily limit, about 100 requests when this was written. A question uses about four.
+- **Spoken questions** stay on this computer unless a second box is ticked, "Also use it when I talk to Jarvis". Each question then sends the words that are on the screen at that moment to the smaller [gpt-oss-20b](https://huggingface.co/openai/gpt-oss-20b). Sound and pictures are never sent.
 - The key is kept in the user's local app folder, and one button deletes it.
 
 **Limits.** Abstracts are read, not full papers. The checks above catch unsupported numbers and missing sources, but a sentence can still misread its quote. Whether a quote fits an idea is the model's judgment. Quotes should be read in their source before they are relied on.
@@ -171,6 +164,8 @@ uv pip install ".[voice]"
 
 With `--graphics`, the model runs on a laptop's built-in graphics chip, in a private copy of Ollama that closes with Jarvis. On the laptop described above, answers from `qwen3.5:4b` started 2 to 3 times sooner this way.
 
+**Memory.** Ollama keeps a copy of earlier prompts, up to 8 GB of them. With `qwen3.5:4b`, ten different prompts raised the model's memory from 3.7 GB to 5.9 GB in a test on Linux without a graphics chip. The private copy that `--graphics` starts has this turned off, and stayed at 3.8 GB in the same test, with no loss of speed. Without `--graphics`, the same can be done by setting `LLAMA_ARG_CACHE_RAM` to `0` for Ollama. When there is still too little memory, Jarvis quotes the task or the project's own words instead of thinking, and matches tasks by their words.
+
 There is no window and no button. A small light at the top of the screen shows that Jarvis is on. Someone speaks, the edges of the screen glow while Jarvis listens and thinks, and the answer is spoken and shown under the light. When the answer is about something on the screen, a box appears around it and glides to the next thing. The drawing lets every click through to the app below.
 
 | To do this | Say or press |
@@ -182,6 +177,8 @@ There is no window and no button. A small light at the top of the screen shows t
 | Check a result | "Check this result", "what's missing here?" Jarvis labels the claim, control, baseline, size and limits it can see, all at once, and names what it can't see. It looks for their words, so it does not judge whether they are any good |
 | Get tasks that suit them | "Can you suggest a task for me?" Jarvis asks about interests and time, and picks from the tasks that are really open. "Remember that" keeps the answer for next time in `Documents\Stationhouse\.jarvis`, and "forget what I told you" clears it |
 | See what is open | "What's open on Stationhouse?" |
+| Take up an offer, or not | "Yes", "tell me more", "no thanks" |
+| Stop or bring back offers | "Stop suggesting things", "you can suggest things again" |
 | Be shown where to go | "Walk me through starting a task", "show me around" |
 | Plan an experiment aloud | "Help me design an experiment" |
 | Prepare a review | "Help me review this" |
@@ -201,6 +198,14 @@ There is no window and no button. A small light at the top of the screen shows t
 | Close Jarvis | "Goodbye Jarvis" |
 
 When Jarvis starts, it asks what the person needs. It answers questions by default, in teal. It shows someone around only when asked to, and then the box, the light, the glow at the edges and a label that says "Showing you around" are amber until the guide ends. A question asked during a guide is answered in teal first.
+
+**Offers.** Jarvis brings up one thing by itself in three moments, and a "yes" starts it:
+
+- When it starts, it names an unfinished task of the contributor's, once a day, and tasks that opened since last time.
+- When a Stationhouse task or project page has been open for 15 seconds, it offers to explain the task or to find one that fits.
+- When a research session ends, it names an open task that shares its words.
+
+Offers are at least five minutes apart, never repeat, and never come during a call, a guide, a research session or while someone is talking. After two that nobody takes up, Jarvis stays quiet until its next start. To notice a page, it reads the browser's address bar when the browser shows another page, and it keeps the address only if it is on stationhouse.ai. It takes no picture for this. It works in Edge, Chrome and similar browsers set to English.
 
 **Screen control** is off at first. Asking for it opens a card that says what it covers, and only a press on that card switches it on. It is off again the next time Jarvis starts. While Jarvis works, the box and the edges are violet, and the label shows the step.
 
@@ -230,31 +235,13 @@ The steps and questions are fixed, so they do not depend on the language model. 
 | Knowing the projects | When Jarvis starts, it reads each project's own page, latest update and findings through the Stationhouse tool. A question gets the few passages that share its words. |
 | Speaking | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open speech model (Apache-2.0), through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). It is downloaded once, about 205 MB. A Windows voice is used if it cannot run. |
 
-Sound and pictures stay on the computer, and so do answers, except in a research session when the online model is turned on. A web search in a research session sends only its search words, after a yes. The overlay, checklists, drawing on the screen, showing words before the voice, acting on short commands early, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
+Sound and pictures stay on the computer, and so do questions and answers, unless the online model is turned on for them. A web search in a research session sends only its search words, after a yes. The overlay, checklists, drawing on the screen, showing words before the voice, acting on short commands early, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
 
 - Everything visible on the main screen is read when a question is asked, including private messages.
 - Anyone near the microphone can be heard. The model is told to ignore talk that is meant for someone else, but it can get this wrong. Pause Jarvis when other people have not agreed to it.
 - It can box text and named buttons, not pictures. Some apps do not give their buttons to Windows, and then only text works.
 - With screen control off, it looks, points, talks, scrolls and opens links and tabs on stationhouse.ai when told to. It does not press buttons or type.
 - Talking over Jarvis depends on the laptop filtering out its own speakers. In a loud room, **Esc** twice is more reliable.
-
----
-
-## Asking by voice
-
-From the OpenUltron folder:
-
-```powershell
-uv run ultron chat --voice -e ollama -m qwen3.5:4b -a orchestrator --persona stationhouse
-```
-
-OpenUltron turns speech into text on the computer with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), an open implementation of OpenAI's Whisper. To help it spell project names, set this in the same window first:
-
-```powershell
-$env:ULTRON_STT_HOTWORDS = "Stationhouse, ConspiracyBench, Marin, OpenUltron"
-```
-
-Another route is [Handy](https://github.com/cjpais/Handy) (MIT), an offline dictation app that types what is said into any window, including a plain `ultron chat`.
 
 ---
 

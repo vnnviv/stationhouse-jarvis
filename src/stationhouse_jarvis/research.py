@@ -42,7 +42,8 @@ For the question "What would be a fair test of pictures?":
 "The test still needs a group that learns without pictures." answers, because it names what the question asks for
 "Scores rose from 20% to 60%." partly"""
 FIT = """
-fit: how the sentence relates to <idea>, which is what the person expects. "supports" makes it more likely, "against" makes it less likely, "mixed" does some of both, "background" does neither."""
+fit: how the sentence relates to <idea>, which is what the person expects. "supports" makes it more likely, "against" makes it less likely, "mixed" does some of both, "background" does neither.
+Judge helps from the question alone: a sentence that goes against the idea can answer the question just as well."""
 SUM_UP = """You explain evidence to someone new to AI research. Use everyday words and short sentences of at most 20 words. <evidence> holds numbered quotes.
 answer: one or two sentences that answer the question itself, each with the numbers of the quotes it rests on. Say only what those quotes say, and write "yes" or "no" only when a quote shows it. Add no reason, purpose or advice of your own.
 Name what you are talking about, and never write "we". Say how narrow it is, such as "in one small model", when the quote is. Write "may" when the quote only suggests something.

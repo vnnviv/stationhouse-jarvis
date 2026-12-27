@@ -382,7 +382,9 @@ def on_graphics(port: int = 11435) -> str | None:
         return url
     if not os.path.exists(program):
         return None
-    env = {**os.environ, "OLLAMA_HOST": f"127.0.0.1:{port}", "OLLAMA_IGPU_ENABLE": "1", "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1"}  # one answer at a time, to save memory
+    # One answer at a time, and no copies of earlier prompts. Those copies grew by about 0.2 GB with every new kind of question, up to 8 GB.
+    env = {**os.environ, "OLLAMA_HOST": f"127.0.0.1:{port}", "OLLAMA_IGPU_ENABLE": "1", "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1",
+           "LLAMA_ARG_CACHE_RAM": "0", "LLAMA_ARG_CTX_CHECKPOINTS": "4"}
     server = subprocess.Popen([program, "serve"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if sys.platform == "win32":  # the model runs in a child process, so end that as well
