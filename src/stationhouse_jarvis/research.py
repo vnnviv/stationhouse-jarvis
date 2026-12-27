@@ -44,7 +44,7 @@ For the question "What would be a fair test of pictures?":
 FIT = """
 fit: how the sentence relates to <idea>, which is what the person expects. "supports" makes it more likely, "against" makes it less likely, "mixed" does some of both, "background" does neither."""
 SUM_UP = """You explain evidence to someone new to AI research. Use everyday words and short sentences of at most 20 words. <evidence> holds numbered quotes.
-answer: one or two sentences that answer the question itself, starting with yes, no or how much when that fits, each with the numbers of the quotes it rests on. Say only what those quotes say. Add no reason, purpose or advice of your own.
+answer: one or two sentences that answer the question itself, each with the numbers of the quotes it rests on. Say only what those quotes say, and write "yes" or "no" only when a quote shows it. Add no reason, purpose or advice of your own.
 Name what you are talking about, and never write "we". Say how narrow it is, such as "in one small model", when the quote is. Write "may" when the quote only suggests something.
 When a quote gives the thing a special name, use that name and say what it means.
 unsure: why this could be wrong or not apply elsewhere, such as only one model or few examples. Use only what the quotes show. missing: one thing the person would still need to find out.
@@ -69,7 +69,7 @@ _NOTHING = re.compile(r"\b(quotes?|evidence|sources?|sentences?|texts?) (do(es)?
 _DO_THIS = re.compile(r"(measure|use|compare|run|check|test|try|make|add|keep|fine-?tune|train|build|look|consider|choose|avoid|include|start)\b(?! (of|is|are|was|were|shows?))", re.I)  # an order, not a finding
 _BUT = re.compile(r"(?:,|;|\u2014|\.)?\s+(?=(?:yet|but|however|although|though)\b)", re.I)
 _FOUND = re.compile(r"\b(we (find|found|show|demonstrate)|results?|finds|found|shows?|suggests?|improv\w+|increas\w+|reduc\w+|decreas\w+|(more|less|better|worse|higher|lower) than|however|yet|but|only|limit\w*)\b", re.I)
-_METHOD = re.compile(r"\b(we (also |then |first )?(propose|study|explore|introduce|consider|present|use|investigate)|this paper (proposes|introduces|presents))\b", re.I)
+_METHOD = re.compile(r"\b(we (also |then |first )?(propose|study|explore|introduce|consider|present|use|investigate|replicate|rank|develop|test|evaluate|compare|train|apply|examine|analy[sz]e|build)|this paper (proposes|introduces|presents)|(can be |is |are )defined as|refers? to)\b", re.I)
 _LIMIT = re.compile(r"^(however|but|yet|still|that said)\b|\b(provisional|preliminary|caution|limitations?|not yet|replicat\w+)\b", re.I)
 _VAGUE = set("too much many very often always ever lot kind also just like good bad better worse best right wrong new".split())
 _SMALL = set("a an and are as at be been but by did do does for from had has have i if in into is it its me my of on or our so than that the their them then there "
@@ -171,7 +171,9 @@ def checked(raw: dict, quotes: list) -> dict:
         said = " ".join(quotes[n - 1]["quote"] for n in rests)
         if (m := _REASON.search(text)) and len(_stem(text[m.end():]) - _stem(said)) > len(_stem(text[m.end():])) / 3 and len(text[:m.start()].split()) > 4:
             text = text[:m.start()].rstrip(" ,") + "."  # a reason that is in no quote
-        if rests and numbers(text) <= numbers(said) and len(_stem(text) & _stem(said)) > 1 and not re.search(r"\byou (should|must|need|have to|ought)\b", text, re.I) and not _DO_THIS.match(text) and not (_ORDERS.search(text) and not _ORDERS.search(said)):
+        if re.search(r"\byou (\w+ )?(should|must|need|have to|ought)\b", text, re.I) or _DO_THIS.match(text) or _ORDERS.search(text) and not _ORDERS.search(said):
+            continue  # what to do is the person's to decide
+        if rests and numbers(text) <= numbers(said) and len(_stem(text) & _stem(said)) > 1:
             answer.append({"text": text, "from": rests})
         else:
             loose.append(text)
@@ -198,6 +200,8 @@ def checked(raw: dict, quotes: list) -> dict:
         elif (m := re.search(r"\b(suggests?|may|might|could|provisional|preliminary|appears?|seems?)\b", quote, re.I)) and not re.search(r"\b(suggest|may|might|could|provisional|preliminary|appear|seem|not certain)", told, re.I):
             limits.append({"text": f"The source says \u201c{m[0].lower()}\u201d, so it isn't certain.", "from": [n]})
     missing = say("missing") or " ".join(lacks)
+    if not answer:  # doubts about an answer that isn't there only confuse
+        return {**EMPTY, "loose": loose, "alone": bool(direct) and not many}
     return {**EMPTY, "answer": answer, "but": limits, "agree": both("agree"), "disagree": both("disagree"),
             "alone": bool(direct) and not many, "unsure": "" if many and re.search(r"\bone (\w+ )?(study|source|paper)\b", say("unsure"), re.I) else say("unsure"), "missing": missing, "loose": loose}
 
@@ -400,11 +404,12 @@ class Session:
                 helps, fit = self._judge(line, f"{sources[n]['where']}: {sources[n]['title'][:60]}", idea, told)
                 if helps == "other":
                     continue
-                direct = helps == "answers" and not strange  # a line can't answer a question about something it never names
-                quotes.append({"source": n, "quote": line, "direct": direct, "fit": fit if direct else "background", "link": link(sources[n]["url"], line)})
+                direct = helps == "answers" and not strange and not (_METHOD.search(line) and not _FOUND.search(line))  # saying what was done is no answer, and a line can't answer a question about something it never names
+                quotes.append({"source": n, "quote": line, "direct": direct, "fit": fit, "link": link(sources[n]["url"], line)})
             direct = [q for q in quotes if q["direct"]]
             direct = direct[:4]
-            quotes = direct + [q for q in quotes if not q["direct"]][:1 if direct else 3]  # one line of background is enough
+            rest = sorted((q for q in quotes if not q["direct"]), key=lambda q: q["fit"] == "background")  # the closest ones first
+            quotes = direct + [{**q, "fit": "background"} for q in rest[:0 if strange else 1 if direct else 2]]
             if not self._set(turn, quotes=quotes, doing="Putting it together"):
                 return
             result = {**EMPTY, "near": bool(quotes or strange), "unseen": strange}  # related, but no answer in them
@@ -470,7 +475,7 @@ class Session:
             print(f"a further question: {type(e).__name__}", file=sys.stderr)
             return ""
         open_ended = re.match(r"(what|which|how|why|who|when|where)\b", words, re.I)  # "Would comparing X help?" is a suggestion
-        repeats = len(_stem(words) & _stem(said)) > max(len(_stem(words)) * 0.6, 1)
+        repeats = len(_stem(words) & _stem(said)) > max(len(_stem(words)) * 0.4, 1)
         if words.endswith("?") and open_ended and not repeats:
             return words
         self.pushed += 1

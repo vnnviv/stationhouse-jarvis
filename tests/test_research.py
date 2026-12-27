@@ -129,7 +129,7 @@ def test_an_invented_reason_or_order_is_not_shown_as_an_answer():
     raw = {"answer": [{"text": "They need a matching control on non-conspiracy data to ensure it doesn't overfit.", "from": [1]}, {"text": "You should compare your model with non-conspiracy data.", "from": [1]},
                       {"text": "A control is needed because a model trained on cooking posts also reached 51%.", "from": [1]}]}
     out = research.checked(raw, quotes)
-    assert [a["text"] for a in out["answer"]] == ["They need a matching control on non-conspiracy data.", raw["answer"][2]["text"]] and out["loose"] == [raw["answer"][1]["text"]]
+    assert [a["text"] for a in out["answer"]] == ["They need a matching control on non-conspiracy data.", raw["answer"][2]["text"]] and not out["loose"]
 
 
 def test_related_lines_without_an_answer_are_not_summed_up(session):
@@ -161,7 +161,7 @@ def test_a_summary_that_says_it_found_nothing_is_not_an_answer():
     out = research.checked({"answer": [{"text": "The evidence does not mention this metric.", "from": [1]}]}, quotes)
     assert out["near"] and not out["answer"] and not out["loose"]
     out = research.checked({"answer": [{"text": "We need a matching control on other data.", "from": [2]}, {"text": "Measure neuron sides with one main job.", "from": [1]}], "agree": "Both need more data."}, quotes)
-    assert out["answer"][0]["text"].startswith("The authors need") and out["loose"] and not out["agree"]
+    assert out["answer"][0]["text"].startswith("The authors need") and len(out["answer"]) == 1 and not out["agree"]
 
 
 def test_a_warning_in_the_next_sentence_comes_along(session, monkeypatch):
