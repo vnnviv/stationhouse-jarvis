@@ -21,14 +21,13 @@ It helps someone think, search and check. It does not write their research for t
 
 ## Quick start
 
-Needed: Windows 11, [Git](https://git-scm.com), [uv](https://docs.astral.sh/uv/getting-started/installation/), [Ollama](https://ollama.com/download), a Stationhouse account, and about 5.5 GB of free memory for the model. In PowerShell:
+Needed: Windows 11, [Git](https://git-scm.com), [uv](https://docs.astral.sh/uv/getting-started/installation/), a Stationhouse account, about 5 GB of free disk space, and about 5.5 GB of free memory for the model. In PowerShell:
 
 ```powershell
 git clone https://github.com/vnnviv/stationhouse-jarvis
 cd stationhouse-jarvis
 uv venv
 uv pip install ".[voice]" git+https://github.com/Station-House/stationhouse-cli
-ollama pull qwen3.5:4b
 .venv\Scripts\python -m stationhouse_cli.cli login
 .venv\Scripts\python -m stationhouse_jarvis.app
 ```
@@ -41,7 +40,9 @@ A small light appears at the top of the screen, and Jarvis says hello. Then just
 
 **Ctrl+Shift+Space** turns the microphone off and on. The first start downloads the speech and voice models once.
 
-- **Without a microphone, or on a Mac or Linux:** add `--guide-only` to the last line. Only the research page opens, in the browser.
+**Jarvis brings its own AI.** If the computer has none, a card asks before anything is downloaded, about 3.4 GB in total, once. The model is Qwen 3.5 (4B, Apache 2.0). It runs in [Ollama](https://github.com/ollama/ollama) (MIT), and Jarvis fetches only the parts of it that it needs and checks each file against a known fingerprint. To do it later, say "set up your AI" or press the button on the research page. An Ollama that is already installed is used instead.
+
+- **Without a microphone, or on a Mac or Linux:** add `--guide-only` to the last line. Only the research page opens, in the browser. On a Mac or Linux, install [Ollama](https://ollama.com/download) first.
 - **With a built-in graphics chip:** add `--graphics`. On one laptop, answers then started 2 to 3 times sooner.
 - **With too little memory:** an open model can run online with a free key. It is off until someone turns it on. See [A research session](#a-research-session).
 
@@ -66,6 +67,7 @@ It started as an add-on for [OpenUltron](https://github.com/codeWithNitish01/Ope
 - **Jarvis on the screen** (Windows): it listens without a button, answers aloud, and puts a box around the thing it is talking about.
 - **Offers**: when Jarvis starts, when a Stationhouse page stays open, and after a research session, it may suggest one next step.
 - **Screen control** (Windows, off until allowed): it presses buttons, types the person's words, opens apps and websites, and works through a goal in several steps.
+- **Its own AI** (Windows): Jarvis fetches and runs its engine and model itself, after a yes. The model is a general one, not one trained on Stationhouse.
 - An **evidence test** of 75 labelled sentences: does a model tell an answer from a sentence that only sounds like one?
 
 **Not implemented**
@@ -84,6 +86,7 @@ It started as an add-on for [OpenUltron](https://github.com/codeWithNitish01/Ope
 
 **Not tested yet**
 
+- The setup of Jarvis's own AI has been tested with stand-ins, and with the real engine and a very small model on GitHub's Windows computers. It has not been tried on a person's laptop, where Windows may treat downloaded programs more strictly.
 - Offers, the memory fix and the online model have been tested with stand-ins and on Linux, but not yet by a person on a Windows laptop with a microphone.
 - No real key has been used with the online model.
 - Finding a Stationhouse page in the browser's address bar has only been checked for scrolling and going back, not for offers.
@@ -189,7 +192,7 @@ With `--graphics`, the model runs on a laptop's built-in graphics chip, in a pri
 
 **Reading ahead.** Jarvis lets the model read the screen while someone is still talking. With `qwen3.5:4b` on four processor cores under Linux, once the screen had been read, the first word of the model's answer to a short question took a median of 0.5 seconds instead of 5.0 (three made-up screens of about 1,800 tokens). When the question is about a long task that is open on the screen, Jarvis reads that task ahead too. With the task and the longest project passages in the prompt, the first word took 3.8 seconds instead of 12.7. This has not been measured on a laptop.
 
-**Memory.** Ollama keeps a copy of earlier prompts, up to 8 GB of them. With `qwen3.5:4b`, ten different prompts raised the model's memory from 3.7 GB to 5.9 GB in a test on Linux without a graphics chip. The private copy that `--graphics` starts has this turned off, and stayed at 3.8 GB in the same test, with no loss of speed. Without `--graphics`, the same can be done by setting `LLAMA_ARG_CACHE_RAM` to `0` for Ollama. When there is still too little memory, Jarvis quotes the task or the project's own words instead of thinking, and matches tasks by their words.
+**Memory.** Ollama keeps a copy of earlier prompts, up to 8 GB of them. With `qwen3.5:4b`, ten different prompts raised the model's memory from 3.7 GB to 5.9 GB in a test on Linux without a graphics chip. The copy that Jarvis starts itself has this turned off, and stayed at 3.8 GB in the same test, with no loss of speed. For an Ollama that was already running, the same can be done by setting `LLAMA_ARG_CACHE_RAM` to `0`. When there is still too little memory, Jarvis quotes the task or the project's own words instead of thinking, and matches tasks by their words.
 
 There is no window and no button. A small light at the top of the screen shows that Jarvis is on. Someone speaks, the edges of the screen glow while Jarvis listens and thinks, and the answer is spoken and shown under the light. When the answer is about something on the screen, a box appears around it and glides to the next thing. The drawing lets every click through to the app below.
 

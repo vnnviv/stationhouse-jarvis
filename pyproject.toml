@@ -25,7 +25,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-stationhouse_jarvis = ["cases.json", "evidence_cases.json", "web/*", "windows/*"]
+stationhouse_jarvis = ["cases.json", "evidence_cases.json", "engine.json", "web/*", "windows/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

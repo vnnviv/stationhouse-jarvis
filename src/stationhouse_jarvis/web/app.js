@@ -364,10 +364,30 @@ $("mic").addEventListener("click", async () => {
   recorder.start(); $("mic").textContent = "Stop and use this";
 });
 
+// Which model answers, and the button that gets Jarvis's own when there is none.
+async function about() {
+  const s = await api("/api/status"), up = s.setup || {}, words = $("model"), first = online === null;
+  live = s.listening; online = s.online; hasMic = s.voice && !!navigator.mediaDevices; if (first) $("mic").hidden = live || !hasMic;
+  if (up.doing) {
+    words.textContent = `${up.doing}: ${up.percent}%. You can keep using this page.`;
+    setTimeout(() => about().catch(() => {}), 2000); return;
+  }
+  words.textContent = s.online?.talk ? `Answers come from ${s.online.service}, online, because you turned that on. They can be wrong.`
+    : s.model === "ready" ? `Answers come from ${s.name}, on this computer. It can be wrong.`
+    : s.model === "short" ? "This computer is short of memory for Jarvis's model, so I can't answer here yet. Close something big, or use the online model for research."
+    : up.can ? "Jarvis needs its own AI to answer. It is Qwen 3.5, an open model, and it runs only on this computer. The download is about 3.4 GB, once."
+    : s.model === "missing" ? `Jarvis needs its model. Run: ollama pull ${s.name}` : "Ollama isn't running, so Jarvis can't answer yet. The rest of the screen works.";
+  if (up.trouble) words.append(el("span", { className: "err" }, ` ${up.trouble}`));
+  if (up.can) words.append(el("br"), button("Set up Jarvis's AI", async (e) => {
+    e.target.disabled = true;
+    try { await api("/api/setup", "{}"); words.textContent = "Getting ready…"; setTimeout(() => about().catch(() => {}), 1000); } catch (x) { words.textContent = x.message; }
+  }));
+}
+
 window.addEventListener("beforeunload", (e) => { if (Object.values(drafts).some((d) => d.unsaved)) e.preventDefault(); });
 
 (async () => {
-  await api("/api/status").then((s) => { live = s.listening; online = s.online; hasMic = s.voice && !!navigator.mediaDevices; $("mic").hidden = live || !hasMic; $("model").textContent = s.online?.talk ? `Answers come from ${s.online.service}, online, because you turned that on. They can be wrong.` : s.model === "ready" ? `Answers come from ${s.name}, on this computer. It can be wrong.` : s.model === "short" ? "This computer is short of memory for Jarvis's model, so I can't answer here yet. Close something big, or use the online model for research." : s.model === "missing" ? `Jarvis needs its model. Run: ollama pull ${s.name}` : "Ollama isn't running, so Jarvis can't answer yet. The rest of the screen works."; }).catch(() => {});
+  await about().catch(() => {});
   if (!location.hash || location.hash.startsWith("#/research")) show(false); // needs nothing from Stationhouse, so don't wait for it
   try {
     const { items } = await api("/api/projects"); $("project").replaceChildren(...items.map((p) => el("option", { value: p.id }, p.title)));

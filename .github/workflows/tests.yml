@@ -24,6 +24,9 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install ".[dev]" numpy
       - run: python -m pytest -q
+      - name: Fetch the real engine, start it, and get an answer from a very small model
+        if: runner.os == 'Windows' && matrix.python == '3.13'
+        run: python tests/real_engine.py
       - name: Check that Windows can read the helper scripts
         if: runner.os == 'Windows'
         shell: powershell
