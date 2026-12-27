@@ -131,10 +131,16 @@ function researchPage(first) {
     box.append(again); return box;
   }
 
+  // Papers Jarvis read from the screen. There is nothing to import: they open a paper as usual and say so.
+  function shown_me() {
+    if (!s.mine.length) return el("p", { className: "quiet" }, "Have a paper open already? Say \u201cread the paper on my screen\u201d, and Jarvis reads it with you.");
+    return el("div", {}, el("p", { className: "quiet" }, `Jarvis read ${s.mine.length === 1 ? "this paper" : "these papers"} on your screen, and forgets ${s.mine.length === 1 ? "it" : "them"} when it closes:`), el("ul", {}, s.mine.map((p) => el("li", {}, p.title))), button("Forget them now", () => run({ do: "drop" }), "plain"));
+  }
+
   function askQuestion() {
     const q = area("Your research question", "", 3, { id: "question", placeholder: "For example: does changing one neuron change what a model says?" });
     const go = button("Start", act(() => go, async () => { if (q.value.trim()) { go.textContent = "Thinking of what to ask you…"; if (!await run({ do: "start", question: q.value })) go.textContent = "Start"; } else q.focus(); }), "main");
-    return [el("h1", {}, "What do you want to find out?"), el("p", {}, "I'll ask a few questions, look things up, and show you exactly what each source says. The thinking and the notes stay yours. You can ask in your own language."), q, el("div", { className: "row" }, go, mic(add(q))), online && thinking()];
+    return [el("h1", {}, "What do you want to find out?"), el("p", {}, "I'll ask a few questions, look things up, and show you exactly what each source says. The thinking and the notes stay yours. You can ask in your own language."), q, el("div", { className: "row" }, go, mic(add(q))), shown_me(), online && thinking()];
   }
 
   const typed = {};
@@ -147,7 +153,7 @@ function researchPage(first) {
     };
     return [el("h2", {}, "First, what do you think?"), el("p", { className: "quiet" }, "Skip any you like. Your answers help sort the evidence, and they stay in your notes as your own words."), boxes,
       el("section", {}, el("h2", {}, "Where may I look this time?"), el("p", {}, s.thinks ? `The search uses only these words. Change them if you like. Your question and answers also go to ${s.thinks}, because you turned the online model on.` : "For a web search, only these words leave your computer. Change them if you like."), el("div", { className: "row words" }, words),
-        el("div", { className: "row" }, button("Stationhouse and the web", () => look(true), "main"), button("Stationhouse only", () => look(false))),
+        el("div", { className: "row" }, button("Stationhouse and the web", () => look(true), "main"), button(s.mine.length ? "Stationhouse and my papers" : "Stationhouse only", () => look(false))), shown_me(),
         el("p", { className: "quiet" }, "The web means research papers (OpenAlex, or arXiv when that is busy), Wikipedia, and websites (through Marginalia, or Hacker News when that is busy)."))];
   }
 

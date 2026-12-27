@@ -192,15 +192,15 @@ def shortlist(question: str, found: list, also: str = "", passed: list | None = 
         if s.get("picked"):  # its words differ from the question's, so go by what the search asked for
             fit = max(fit, 0.6)
         near = any(close & _pairs(text) for text in (s["title"], *(line for _, _, line in scored[:3])))
-        ranked.append((fit + 0.3 * near + 0.3 * len(want & title) / max(len(want), 1) + (0.2 if s["where"] == "Stationhouse" else 0) + (2 if s.get("asked") else 0), s, scored))
+        ranked.append((fit + 0.3 * near + 0.3 * len(want & title) / max(len(want), 1) + (0.2 if s["where"] == "Stationhouse" else 0) + (2 if s.get("asked") else 0.3 if s.get("mine") else 0), s, scored))
     ranked.sort(key=lambda r: -r[0])
     kept, seen, counts = [], set(), {}
     for _, s, scored in ranked:
         key = re.sub(r"\W", "", s["title"]).lower()
-        if key + s["url"] in seen or s["where"] != "Stationhouse" and key in seen or counts.get(s["where"], 0) >= 4:  # so that one place can't fill the list
+        if key + s["url"] in seen or s["where"] != "Stationhouse" and key in seen or counts.get(place := "mine" if s.get("mine") else s["where"], 0) >= 4:  # so that one place can't fill the list
             continue
         seen |= {key, key + s["url"]}
-        counts[s["where"]] = counts.get(s["where"], 0) + 1
+        counts[place] = counts.get(place, 0) + 1
         kept.append((s, scored))
         if len(kept) == MOST_SOURCES:
             break
@@ -370,7 +370,7 @@ def main_words(question: str) -> str:
 def link(url: str, quote: str) -> str:
     """The page's address, asking the browser to scroll to the quote and highlight it."""
     words = quote.split()
-    if "#" in url or len(words) < 4:
+    if not url or "#" in url or len(words) < 4:
         return url
     part = lambda ws: urllib.parse.quote(" ".join(ws), safe="").replace("-", "%2D")  # noqa: E731
     return f"{url}#:~:text={part(words[:6])}" + (f",{part(words[-4:])}" if len(words) > 12 else "")
@@ -417,6 +417,7 @@ class Session:
         self.jarvis, self.shelf = jarvis, shelf or library.Library()
         self.folder = folder or Path.home() / "Documents" / "Stationhouse" / "Research"
         self.lock, self.turn, self.changes, self.pushed = threading.RLock(), 0, 0, -1
+        self.mine: list = []  # papers read from their screen. They stay for the next question too
         self._clear()
 
     def _clear(self) -> None:
@@ -429,6 +430,7 @@ class Session:
     def state(self) -> dict:
         with self.lock:
             return {k: getattr(self, k) for k in ("step", "question", "asks", "searches", "web", "quotes", "result", "trouble", "doing", "error", "notes", "saved", "followed", "compared", "tried", "english", "language", "code", "changes")} | {
+                "mine": [{"title": s["title"], "words": len(s["text"].split())} for s in self.mine],
                 "thinks": getattr(self.jarvis, "where", ""), "sources": [{k: s.get(k, "") for k in ("where", "title", "url", "date", "about")} | {"cite": reference(s)} for s in self.sources]}
 
     def _set(self, turn: int, **what) -> bool:
@@ -542,6 +544,30 @@ class Session:
             job.join()
         return self.state()
 
+    def add_read(self, source: dict, wait: bool = False) -> dict:
+        """A paper that was just read from their screen. It counts for this question and for the next ones."""
+        with self.lock:
+            same = lambda s: re.sub(r"\W", "", s["title"]).lower()  # noqa: E731
+            self.mine = [s for s in self.mine if same(s) != same(source)] + [source]
+            self.changes += 1
+            if self.step != "ready":
+                return self.state()
+            self.found = [{**source, "asked": True}] + [s for s in self.found if not (s.get("mine") and same(s) == same(source))]
+            self.turn += 1
+            turn = self.turn
+            self._set(turn, step="looking", doing="Finding what it says about your question", error="", saved="", followed=None, compared=None)
+        job = threading.Thread(target=self._weigh, args=(turn,), daemon=True)
+        job.start()
+        if wait:
+            job.join()
+        return self.state()
+
+    def drop_mine(self) -> dict:
+        with self.lock:
+            self.mine = []
+            self.changes += 1
+        return self.state()
+
     def add_page(self, url: str, wait: bool = False) -> dict:
         """Read a page the person chose, and look at the evidence again with it in."""
         with self.lock:
@@ -565,6 +591,7 @@ class Session:
     def _look(self, turn: int, web: bool) -> None:
         try:
             found, trouble = list(self.found), []
+            found += [dict(s) for s in self.mine]
             for words in dict.fromkeys([self.english, *self.searches]):
                 found += self.shelf.look(words)
             if not self.shelf.pages:
@@ -575,12 +602,12 @@ class Session:
                         found, trouble = found + got, trouble + wrong
             merged: dict = {}
             for s in found:
-                key = (s["url"], s["title"]) if s["where"] == "Stationhouse" else s["url"]  # one project page has several parts
+                key = (s["url"], s["title"]) if s["where"] == "Stationhouse" else s["url"] or s["title"]  # one project page has several parts
                 if key in merged and s["where"] == "Stationhouse":
                     if s["text"] not in merged[key]["text"]:
                         merged[key]["text"] += "\n" + s["text"]
                 else:
-                    merged.setdefault(key, dict(s))
+                    merged.setdefault(key, dict(s))  # theirs came first, so the web's copy of the same paper is not needed
             if self._set(turn, found=list(merged.values()), trouble=list(dict.fromkeys(trouble))):
                 self._weigh(turn)
         except Exception as e:  # whatever goes wrong, the person must not be left waiting
@@ -881,6 +908,7 @@ class Session:
         """The session as a file. Whose words are whose is said in every heading."""
         safe = lambda s: re.sub(r"^(\s*)([#>*+-]|\d+[.)])", r"\1\\\2", " ".join(s.split()))  # noqa: E731
         name = lambda s: safe(s).replace("[", "(").replace("]", ")")  # noqa: E731
+        to = lambda s: f"[{name(s['title'])}]({s['url']})" if s["url"] else name(s["title"])  # noqa: E731  a paper on their screen may have no web page
         out = [f"# {safe(self.question)}", f"Research notes, {datetime.date.today():%Y-%m-%d}."]
         if self.notes:
             out.append("## My thoughts, in my words\n\n" + "\n".join(f"- {safe(n['text'])}" for n in self.notes))
@@ -889,14 +917,14 @@ class Session:
         if self.quotes:
             how = {"supports": "fits what I expected", "against": "goes against what I expected", "mixed": "partly fits", "background": "background", "answers": "about the question"}
             out.append("## What sources say, word for word\n\n" + "\n\n".join(
-                f"{i}. \u201c{q['quote']}\u201d\n   [{name(self.sources[q['source']]['title'])}]({self.sources[q['source']]['url']}) ({self.sources[q['source']]['where']}; Jarvis sorted it as: {how[q['fit']]})" + (f"\n   In {self.language}, translated by Jarvis: {q['translated']}" if q.get("translated") else "") for i, q in enumerate(self.quotes, 1)))
+                f"{i}. \u201c{q['quote']}\u201d\n   {to(self.sources[q['source']])} ({self.sources[q['source']]['where']}{', read from my screen, so check the words' if self.sources[q['source']].get('mine') else ''}; Jarvis sorted it as: {how[q['fit']]})" + (f"\n   In {self.language}, translated by Jarvis: {q['translated']}" if q.get("translated") else "") for i, q in enumerate(self.quotes, 1)))
         if (c := self.compared) and c["rows"]:
             names = [self.sources[n]["title"] for n in c["sources"]]
             out.append("## Two sources side by side, word for word\n\n" + "\n\n".join(
                 f"**{row['about']}**\n\n" + "\n".join(f"- {name(who)}: " + (f"\u201c{q}\u201d" if q else "the part that was read doesn't say") for who, q in zip(names, row["quotes"])) for row in c["rows"]))
         if (t := self.tried) and t["rows"]:
             out.append(f"## Earlier work like my idea\n\nMy idea: {safe(t['idea'])}\n\n" + "\n\n".join(
-                f"- [{name(x['title'])}]({x['url']}) ({', '.join(filter(None, (x['where'], x['date'])))}; Jarvis thinks it is {'the same' if x['how'] == 'same' else 'close'})" + (f"\n  \u201c{x['quote']}\u201d" if x["quote"] else "") for x in t["rows"]))
+                f"- {to(x)} ({', '.join(filter(None, (x['where'], x['date'])))}; Jarvis thinks it is {'the same' if x['how'] == 'same' else 'close'})" + (f"\n  \u201c{x['quote']}\u201d" if x["quote"] else "") for x in t["rows"]))
         r = self.result or {}
         mine = (r.get("translated") or {}).get("answer") or []
         jarvis = [f"- {t} ({self.language}, translated from the English below)" for t in mine if t]
