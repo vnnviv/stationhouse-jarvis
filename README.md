@@ -142,7 +142,9 @@ uv pip install ".[voice]"
 
 ## A research session
 
-The session opens with the research screen, or by saying "I have a research question". Voice and page share one session, so it is possible to switch between them.
+The session opens with the research screen, or by saying "I have a research question". Voice and page share one session, so it is possible to switch between them. By voice, no page opens unless someone says "open the research page".
+
+Jarvis says what it is doing while it searches, and says when it is the contributor's turn. It then offers to read the quotes one at a time: where each is from, its exact words, and one thing to look at in it. "Next", "go back", "say that again" and "open it" work here. What it means is left to the contributor.
 
 1. **A question.** Typed or spoken.
 2. **Questions back.** One about what they mean, and one about what they expect to find. Any can be skipped.
