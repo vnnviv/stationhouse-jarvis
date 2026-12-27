@@ -414,6 +414,9 @@ class Session:
                         "text": short, "from": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "integer", "enum": list(range(1, len(direct) + 1))}}}}},
                     **({"agree": short, "disagree": short} if several else {}), "unsure": needed, "missing": needed}}
                 result = checked(self.jarvis.choose([{"role": "system", "content": SUM_UP + (COMPARE if several else "")}, {"role": "user", "content": f"<evidence>\n{shown}\n</evidence>\n<question>{self.question}</question>"}], form, 360), quotes)
+                sides = [next((i for i, q in enumerate(direct, 1) if q["fit"] == fit), 0) for fit in ("supports", "against")]
+                if all(sides) and not result["disagree"] and direct[sides[0] - 1]["source"] != direct[sides[1] - 1]["source"]:
+                    result["disagree"] = f"Quote {sides[0]} fits what you expected and quote {sides[1]} goes against it."
             self._set(turn, step="ready", doing="", result=result)
         except (OSError, platform.StationhouseError) as e:
             print(f"weighing: {e}", file=sys.stderr)

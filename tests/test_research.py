@@ -1,4 +1,5 @@
 """A research session, with stand-ins for the model, Stationhouse and the web."""
+import copy
 import json
 import threading
 import time
@@ -37,7 +38,7 @@ class Brain:
 
 
 GOOD = dict(questions={"questions": ["Which kind of model do you mean?"], "searches": ["steering neuron conspiracies language model"]},
-            lines=[1, 3], helps=[{"helps": "answers", "fit": "supports"}, {"helps": "answers", "fit": "against"}],
+            lines=[1, 4], helps=[{"helps": "answers", "fit": "supports"}, {"helps": "answers", "fit": "against"}],
             answer={"answer": [{"text": "One neuron can change what a model says.", "from": [1, 2]}], "agree": "", "disagree": "One neuron did change what the model says in one test, and did not change it in the other.", "unsure": "Few prompts.", "missing": "Larger models."},
             question={"question": "What would change your mind?"})
 
@@ -45,7 +46,7 @@ GOOD = dict(questions={"questions": ["Which kind of model do you mean?"], "searc
 @pytest.fixture
 def session(tmp_path, monkeypatch):
     monkeypatch.setattr(web_sources, "look", lambda words: ([dict(PAPER), dict(OTHER), dict(WHEEL)], ["Web search: That site is busy."]))
-    s = research.Session(Brain(**GOOD), folder=tmp_path / "Research")
+    s = research.Session(Brain(**copy.deepcopy(GOOD)), folder=tmp_path / "Research")
     s.shelf.pages = [("x", "About", "nothing here", {})]
     return s
 
@@ -65,6 +66,8 @@ def test_quotes_are_the_sources_own_words_with_a_link(session):
     for q in out["quotes"]:
         assert q["quote"] in PAPER["text"] + OTHER["text"] and q["link"].startswith(out["sources"][q["source"]]["url"] + "#:~:text=")
     assert {q["fit"] for q in out["quotes"]} == {"supports", "against"} and out["trouble"] == ["Web search: That site is busy."]
+    session.jarvis.say["answer"]["disagree"] = ""
+    assert "Quote 1 fits" in session.look(True, wait=True)["result"]["disagree"]  # a difference is never dropped
     assert "Yes, I think it does" in session.jarvis.sent[2][1]["content"] and "Yes, I think" not in session.jarvis.sent[1][1]["content"]
 
 
