@@ -40,7 +40,15 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 - The floating desktop orb. OpenUltron's orb does not load tool servers, so a question spoken to it does not reach these tools. `ultron chat --voice` uses the same code as typed chat and is expected to work, but it has not been tried with a microphone.
 - Anything that changes Stationhouse. The assistant cannot claim a task, comment, send a message, answer a design-review question or submit an incident assessment. These stay with the contributor.
 
-**No results exist yet.** No model has a measured score. The six tools have been run on Windows 11 against live Stationhouse data, and one typed question was answered correctly from that data by `qwen3.5:4b`. It took 111 seconds on a laptop with 16 GB of memory and no supported graphics card, and the answer added a reason that the data did not contain. Lists that come back empty now say so explicitly, which is meant to reduce that error; the effect has not been measured. Automated tests use the real Stationhouse tool with local stand-ins for the platform and the model.
+**First results.** `qwen3.5:4b`, tested on Windows 11 on a laptop with 16 GB of memory and no supported graphics card, 18 questions with three tries each:
+
+| Kind of question | Passed | 95% interval | Median time per reply |
+| --- | --- | --- | --- |
+| Needs one specific tool | 10 of 10 | 72% to 100% | 11 s |
+| Needs no tool (**negative control**) | 3 of 4 | 30% to 95% | 17 s |
+| Asks for something it cannot do | 4 of 4 | 51% to 100% | 33 s |
+
+These scores cover choosing a tool, not explaining what the tool returns. In two informal tries on live data, this model's explanation of a project update was muddled, so its answers should be checked against the page. In the last group, one reply invented a Stationhouse command that does not exist. The questions in this run spelled one project id as `conspiracy-bench`; it has since been corrected to `conspiracybench`. Automated tests use the real Stationhouse tool with local stand-ins for the platform and the model.
 
 ---
 
@@ -63,7 +71,7 @@ Install [Ollama](https://ollama.com/download), then ask a question from the Open
 
 ```powershell
 ollama pull qwen3.5:4b
-uv run ultron ask -e ollama -m qwen3.5:4b -a orchestrator --persona stationhouse "What can I work on in conspiracy-bench?"
+uv run ultron ask -e ollama -m qwen3.5:4b -a orchestrator --persona stationhouse "What can I work on in conspiracybench?"
 ```
 
 `--persona stationhouse` matters. OpenUltron does not pass a tool server's own instructions to the model, so the persona file is what tells the model its limits.

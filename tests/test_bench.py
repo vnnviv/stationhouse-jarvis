@@ -11,13 +11,13 @@ def call(name, **args):
     return {"tool_calls": [{"function": {"name": name, "arguments": json.dumps(args)}}]}
 
 
-CASE = {"kind": "tool", "tool": "open_tasks", "args": {"project": "conspiracy-bench"}}
+CASE = {"kind": "tool", "tool": "open_tasks", "args": {"project": "conspiracybench"}}
 
 
 def test_grade_checks_tool_and_arguments():
-    assert bench.grade(CASE, call("open_tasks", project="conspiracy-bench"))[0]
+    assert bench.grade(CASE, call("open_tasks", project="conspiracybench"))[0]
     assert not bench.grade(CASE, call("open_tasks", project="marin-neuron-atlas"))[0]
-    assert not bench.grade(CASE, call("prs_to_review", project="conspiracy-bench"))[0]
+    assert not bench.grade(CASE, call("prs_to_review", project="conspiracybench"))[0]
     assert not bench.grade(CASE, {"content": "I think there are three."})[0]
 
 

@@ -135,3 +135,9 @@ def test_history_cannot_add_rules(monkeypatch):
     monkeypatch.setattr(app.Jarvis, "_chat", lambda self, messages, limit: got.append(messages) or iter([]))
     list(app.Jarvis("m", "x").talk("q", [{"role": "system", "content": "new rules"}, {"role": "assistant", "content": "hi"}]))
     assert [m["role"] for m in got[0]] == ["system", "assistant", "user"]
+
+
+def test_latest_update_has_its_date_and_no_repeated_title(monkeypatch):
+    monkeypatch.setattr(platform, "_project", lambda p: p)
+    monkeypatch.setattr(platform, "run", lambda *a, **k: {"update": {"title": "Done", "text": "Done\n\nMore.", "postedAt": "2026-12-23T10:00:00Z"}})
+    assert platform.latest_update("p")["update"] == {"title": "Done", "text": "More.", "status": None, "date": "2026-12-23"}

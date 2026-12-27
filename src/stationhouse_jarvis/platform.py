@@ -223,7 +223,7 @@ def latest_update(project: str) -> dict:
     if title and text.startswith(title):
         text = text[len(title):].strip()
     return {"update": {"title": title, "text": text[:3000], "status": u.get("status"),
-                       "date": (u.get("createdAt") or u.get("at") or "")[:10]}}
+                       "date": (u.get("postedAt") or "")[:10]}}
 
 
 def full_task(project: str, number: int) -> dict:
