@@ -6,8 +6,9 @@ os.makedirs("out", exist_ok=True)
 sys.stdout.reconfigure(encoding="utf-8")
 pdf = os.path.abspath("paper.pdf")
 urllib.request.urlretrieve("https://raw.githubusercontent.com/mozilla/pdf.js/master/web/compressed.tracemonkey-pldi-09.pdf", pdf)
-edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-subprocess.Popen([edge, "--no-first-run", "--start-maximized", "file:///" + pdf.replace("\\", "/")])
+which = sys.argv[1]
+exe = {"chrome": r"C:\Program Files\Google\Chrome\Application\chrome.exe", "firefox": r"C:\Program Files\Mozilla Firefox\firefox.exe"}[which]
+subprocess.Popen([exe, *(["--no-first-run", "--no-default-browser-check", "--start-maximized"] if which == "chrome" else []), "file:///" + pdf.replace("\\", "/")])
 time.sleep(15)
 w = desktop.front_handle()
 print("front", w, desktop.title(w), desktop.front_window(), "width", desktop.screen_width())

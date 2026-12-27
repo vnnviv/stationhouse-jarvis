@@ -129,4 +129,4 @@ class Paper:
         top = " ".join(lines[:60])
         doi = m[0].rstrip(".,;)") if (m := _DOI.search(top)) else ""
         url = f"https://arxiv.org/abs/{m[1]}" if (m := _ARXIV.search(" ".join(lines[:200]))) else f"https://doi.org/{doi}" if doi else ""
-        return {"where": "Paper", "title": self.title(), "url": url, "date": "", "about": "read from your screen", "text": text[:300_000], "whole": text[:300_000], "doi": doi, "mine": True}
+        return {"where": "Paper", "title": self.title(), "url": url, "date": "", "about": "read from your screen, so check numbers on the page", "text": text[:300_000], "whole": text[:300_000], "doi": doi, "mine": True}

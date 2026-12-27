@@ -710,7 +710,8 @@ class Companion:
             self._save("about-me.json", {"said": self.about})
             self.say("Okay, I'll remember what you told me about yourself. Say, forget my interests, to undo that.", None)
             return self.rest()
-        if _READ_SCREEN.match(text) and not (self.interview or self.walk):
+        found = self.researching and self.session and self.session.sources and _WHOLE_PAPER.search(text)  # one they found, and not one on the screen
+        if _READ_SCREEN.match(text) and not (self.interview or self.walk) and (not found or re.search(r"\b(screen|open|window)\b", text, re.I)):
             return self.read_screen()
         if not (self.interview or self.walk) and self._research(text):
             return
@@ -1487,7 +1488,9 @@ class Companion:
         self.say("I'll read it from your screen, from the top. The page moves by itself. Say stop, or press Escape twice, if you need me to stop.", None)
         if not self.stop.is_set():
             self.show("thinking", "Reading your paper")
-            moves = self._do(do="scroll", to="top").get("ok")
+            for _ in range(4):  # a browser says how to move its pages only from the second time it is asked
+                if (moves := self._do(do="scroll", to="top").get("ok", False)) or self.stop.wait(0.5):
+                    break
             for _ in range(reading.MOST if moves else 0):
                 time.sleep(0.35)  # let the page settle
                 if self.stop.is_set() or time.monotonic() > end or (self.front or self.desktop.front_handle()) != window:
@@ -1552,7 +1555,7 @@ class Companion:
             self.say("I couldn't find a paper to read here. Open it so I can see its words, and ask me again.", None)
             return self.rest()
         self.paper, self.paper_in = source, window
-        about = f"I've read {source['title'].rstrip('.')}, about {round(count, -2) or count} words."
+        about = f"I've read {source['title'].rstrip('.')}, about {round(count, -2) or count} words. I can misread a letter or a number, so check what matters on the page."
         if s is None or s.step != "ready":
             if s is not None:
                 s.add_read(source)
