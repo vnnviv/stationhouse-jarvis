@@ -15,7 +15,7 @@ SITE = "https://stationhouse.ai/projects"
 class Step:
     title: str   # on the checklist
     say: str
-    find: tuple = ()  # the words to circle, best first
+    find: tuple = ()  # the words to box, best first
     here: tuple = ()  # all of these are on the page once this step is the one to do
 
 

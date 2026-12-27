@@ -32,7 +32,7 @@ It is built for [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), a 
 - A **research screen**: a page on the contributor's own computer that follows five steps, from finding a task to reading findings, with an answer panel beside it.
 - Six read-only tools: `list_projects`, `open_tasks`, `read_task`, `prs_to_review`, `latest_research`, `design_guide`.
 - A **model test** of 18 questions: 10 that need one specific tool, 4 **negative controls** that need no tool, and 4 that ask for something the assistant is not able to do.
-- **Jarvis on the screen** (Windows): it listens without a button, answers aloud, and circles the thing it is talking about.
+- **Jarvis on the screen** (Windows): it listens without a button, answers aloud, and puts a box around the thing it is talking about.
 - Typed questions through `ultron ask` and `ultron chat`.
 
 **Not implemented**
@@ -124,7 +124,7 @@ uv pip install ".[voice]"
 .venv\Scripts\python -m stationhouse_jarvis.app --model qwen3.5:4b
 ```
 
-There is no window and no button. A small light at the top of the screen shows that Jarvis is on. Someone speaks, the edges of the screen glow while Jarvis listens and thinks, and the answer is spoken and shown under the light. When the answer is about something on the screen, Jarvis moves its own pointer there and draws a circle around it. The drawing lets every click through to the app below.
+There is no window and no button. A small light at the top of the screen shows that Jarvis is on. Someone speaks, the edges of the screen glow while Jarvis listens and thinks, and the answer is spoken and shown under the light. When the answer is about something on the screen, a box appears around it and glides to the next thing. The drawing lets every click through to the app below.
 
 | To do this | Say or press |
 | --- | --- |
@@ -144,7 +144,7 @@ There is no window and no button. A small light at the top of the screen shows t
 
 **Guides** show a checklist at the top right.
 
-- **Starting a task** circles the real button for each step and moves on when the page changes. The contributor presses every button.
+- **Starting a task** boxes the real button for each step and moves on when the page changes. The contributor presses every button.
 - **Designing** asks about the six parts of a Stationhouse design, one at a time. It writes down what the person says, word for word, in `Documents\Stationhouse\DESIGN.md`, asks one question about the biggest gap, and runs `stationhouse design check` at the end. It continues where it stopped the next time.
 - **Reviewing** asks six questions about someone's result and keeps the answers in `REVIEW-NOTES.md`. Nothing is posted.
 
@@ -154,14 +154,14 @@ The steps and questions are fixed, so they do not depend on the language model. 
 | --- | --- |
 | Hearing | The microphone stays open while the light is on. Sound is held in memory, turned into words by `faster-whisper`, and dropped. Jarvis stops listening while another app, such as a call, uses the microphone. |
 | Seeing | One picture of the main screen is taken when someone starts to speak, read by the text reader built into Windows, and deleted. While the task guide is open, a new picture is compared with the last one about every second. The picture itself goes to the model only when the screen has little text. |
-| Pointing | The model names a numbered line of the text it was given, and Jarvis circles that line. |
-| Speaking | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open speech model (Apache-2.0), through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). It is downloaded once, about 120 MB. A Windows voice is used if it cannot run. |
+| Pointing | The model names a numbered line of the text it was given, and Jarvis draws a box around that line. |
+| Speaking | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open speech model (Apache-2.0), through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). It is downloaded once, about 205 MB. A Windows voice is used if it cannot run. |
 
 Sound, pictures and answers stay on the computer. The overlay, checklists, drawing on the screen, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
 
 - Everything visible on the main screen is read when a question is asked, including private messages.
 - Anyone near the microphone can be heard. The model is told to ignore talk that is meant for someone else, but it can get this wrong. Pause Jarvis when other people have not agreed to it.
-- It can circle text, not pictures or icons without words.
+- It can box text, not pictures or icons without words.
 - It looks, points and talks. It cannot click or type.
 
 ---

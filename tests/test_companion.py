@@ -140,7 +140,7 @@ def words(text, y=.1):
     return [" ".join(w[0] for w in out), .1, y, x, .02, out]
 
 
-def test_a_question_is_answered_aloud_with_a_circle_on_the_screen():
+def test_a_question_is_answered_aloud_with_a_box_on_the_screen():
     c, desk, model = jarvis("[2] This starts your", " own copy. Try it now.")
     c.hear("where do I start?")
     talk = [m for m in desk.shown if m.get("state") == "talking"]
@@ -309,7 +309,7 @@ def test_the_voice_and_its_speed_can_be_changed():
     model.voice = Natural()
     c.hear("Can you change your voice?")
     c.hear("Talk slower")
-    assert used == [("Emma", 1.0), ("Emma", .85)] and not model.sent and len(desk.played) == 2
+    assert used == [("Bella", 1.0), ("Bella", .85)] and not model.sent and len(desk.played) == 2
 
 
 def test_the_windows_voice_steps_in():

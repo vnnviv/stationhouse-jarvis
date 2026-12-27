@@ -27,7 +27,7 @@ or up to five when they ask you to explain something. Use no lists, and explain 
 <screen> holds the text on their screen right now. Every line starts with its number, and some letters are misread.
 When you talk about something on the screen, start that sentence with its line number in square brackets, like this:
 [12] This button starts your own copy of the task.
-That draws a circle around it. If they ask where something is, always point to it. Say only what the screen or the
+That draws a box around it. If they ask where something is, always point to it. Say only what the screen or the
 notes show. If neither has the answer, say so and don't guess.
 You heard them through a microphone that is always on. If the words are clearly meant for another person, or come from a
 video, reply with only the word SKIP.
@@ -144,7 +144,7 @@ class Companion:
         self.walk: guides.Walk | None = None
         self.interview: guides.Interview | None = None
         self.home = home or Path.home() / "Documents" / "Stationhouse"
-        self.settings = {"aloud": True, "font": 16, "voice": "George", "speed": 1.0, **self._load("settings.json")}
+        self.settings = {"aloud": True, "font": 16, "voice": "Heart", "speed": 1.0, **self._load("settings.json")}
         self.overlay.send(font=self.settings["font"])
         self.mic_stop = threading.Event()
         self.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -307,7 +307,7 @@ class Companion:
             self.settings["aloud"] = bool(_LOUDER.search(text)) and not _QUIETER.search(text)
         elif _VOICE.search(text):
             names = list(voice.VOICES)
-            self.settings["voice"] = names[(names.index(self.settings["voice"]) + 1) % len(names)]
+            self.settings["voice"] = names[(names.index(now) + 1) % len(names) if (now := self.settings["voice"]) in names else 0]
         elif _SPEED.search(text):
             self.settings["speed"] = round(max(0.7, min(1.4, self.settings["speed"] + (0.15 if "faster" in text.lower() else -0.15))), 2)
         elif m := _SIZE.search(text):
@@ -427,7 +427,7 @@ class Companion:
                     self.rest()
                 finally:
                     self.busy.clear()
-            else:  # the page moved under the circle
+            else:  # the page moved under the box
                 box = guides.locate(lines, walk.steps[place].find)
                 self.overlay.send(**({"mark": box} if box else {"unmark": True}))
         if self.walk is walk:
