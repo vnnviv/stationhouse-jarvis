@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import collections
+import json
 import os
 import queue
 import re
@@ -16,8 +17,9 @@ import threading
 import time
 import wave
 import webbrowser
+from pathlib import Path
 
-from . import platform
+from . import guides, platform
 
 RULES = """You are Jarvis. You live on someone's screen and talk with them. They are new to AI research and work on Stationhouse,
 an open site where volunteers do AI research together. You are spoken aloud, so answer in one to three short sentences
@@ -37,6 +39,20 @@ _STOP = re.compile(r"^\W*(jarvis\W+)?(stop|stop talking|be quiet|quiet|never ?mi
 _PAUSE = re.compile(r"^\W*(jarvis\W+)?(stop listening|go to sleep|pause|mute)\W*(jarvis)?\W*$", re.I)
 _QUIT = re.compile(r"^\W*(goodbye|good bye|quit|close|exit)\W+jarvis\W*$|^\W*jarvis\W+(quit|close|exit)\W*$", re.I)
 _GUIDE = re.compile(r"\bopen (the |my )?(research )?(guide|stationhouse)\b", re.I)
+_WORK = re.compile(r"\bwhat (can|should|could) i (work on|do( next| today| on stationhouse)?\W*$)|\bwhat'?s (open|new)\b.*\b(stationhouse|project|today|for me)|\bwhere was i\b", re.I)
+_START = re.compile(r"\b(walk|guide|show|help|take|teach) me\b.*\b(start|find|claim|pick|get|choose)\w*\b.*\btask", re.I)
+_DESIGN = re.compile(r"\b(help|walk|guide|coach|let'?s|start|continue)\b.*\bdesign(ing)?\b", re.I)
+_REVIEW = re.compile(r"\b(help|walk|guide|coach|let'?s|start)\b.*\breview(ing)?\b", re.I)
+_NEXT = re.compile(r"^\W*(ok(ay)?\W+)?(next|next (step|one|question)|done|i'?m done|move on|skip( it| this)?|got it)\W*$", re.I)
+_BACK = re.compile(r"^\W*(go )?back\W*$|^\W*previous\W*(step|one)?\W*$", re.I)
+_UNDO = re.compile(r"^\W*(undo|scratch|delete|remove)( that| it)?\W*$", re.I)
+_READ = re.compile(r"\bread (it|that|this|my \w+) (back|again|out)\b", re.I)
+_END = re.compile(r"^\W*(jarvis\W+)?(stop|finish|exit|save and stop|save it|that'?s all|i'?m finished|end)( the)?( guide| design| review| here)?\W*$", re.I)
+_ASKS = re.compile(r"\?\s*$|^\W*(jarvis\W+)?(what (does|do you|is|are)|why|can you|could you|explain|tell me|how do i|i don'?t (understand|get))\b", re.I)
+_OVER = re.compile(r"^\W*start (over|fresh|again)\W*$", re.I)
+_QUIETER = re.compile(r"\b(captions only|text only|don'?t (talk|speak)|stop talking out loud)\b", re.I)
+_LOUDER = re.compile(r"\b(talk|speak|answer) (again|out loud|aloud)\b", re.I)
+_SIZE = re.compile(r"\b(bigger|larger|smaller)\b.*\b(text|captions?|letters|words)\b|\b(text|captions?|letters|words)\b.*\b(bigger|larger|smaller)\b", re.I)
 _MARK = re.compile(r"\[(\d{1,3})\]\s*")
 _NOTES = re.compile(r"station ?house|task|project|work on|conspiracy|marin|neuron|research", re.I)
 
@@ -103,24 +119,51 @@ def aim(sentence: str, lines: list) -> tuple[str, dict | None]:
     return said, dict(zip("xywh", lines[pick - 1][1:]))
 
 
+def short(text: str, size: int = 46) -> str:
+    return text if len(text) <= size else text[:size].rsplit(" ", 1)[0] + "\u2026"
+
+
 def numbered(lines: list, limit: int = 5000) -> str:
     return "\n".join(f"{i}: {line[0]}" for i, line in enumerate(lines, 1))[:limit]
 
 
 class Companion:
-    def __init__(self, jarvis, guide_url: str, desktop):
+    def __init__(self, jarvis, guide_url: str, desktop, home: Path | None = None):
         self.jarvis, self.guide_url, self.desktop = jarvis, guide_url, desktop
         self.overlay = desktop.Helper("overlay.ps1")
         self.worker = desktop.Helper("worker.ps1")
+        self.width = desktop.screen_width()
         desktop.click_through(self.overlay.process.pid)
         self.phrases, self.history, self.notes = Phrases(), [], ""
+        self.boards: list = []  # (project, board), for answers that need no model
         self.heard: queue.Queue = queue.Queue(maxsize=1)
         self.stop, self.busy, self.paused = threading.Event(), threading.Event(), False
+        self.deaf_until, self.added, self.early, self.turn = 0.0, "", None, 0
+        self.walk: guides.Walk | None = None
+        self.interview: guides.Interview | None = None
+        self.home = home or Path.home() / "Documents" / "Stationhouse"
+        self.settings = {"aloud": True, "font": 16, **self._load("settings.json")}
+        self.overlay.send(font=self.settings["font"])
         self.mic_stop = threading.Event()
         self.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 
+    @property
+    def talking(self) -> bool:
+        """True while its own voice is in the air, plus the moment it takes to fade."""
+        return time.monotonic() < self.deaf_until
+
     def _path(self, name: str) -> str:
         return os.path.join(self.folder.name, name)
+
+    def _load(self, name: str) -> dict:
+        try:
+            return json.loads((self.home / ".jarvis" / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self, name: str, data: dict) -> None:
+        (self.home / ".jarvis").mkdir(parents=True, exist_ok=True)
+        (self.home / ".jarvis" / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
     def show(self, state: str, label: str = "") -> None:
         self.overlay.send(state=state, label=label)
@@ -128,6 +171,8 @@ class Companion:
     def rest(self) -> None:
         if self.paused:
             self.show("paused", "Paused. Ctrl+Alt+J to wake me")
+        elif self.interview:
+            self.show("ready", "Your turn. Say next, undo or stop")
         else:
             self.show("ready")
 
@@ -162,25 +207,47 @@ class Companion:
                         if now != blocked and not self.busy.is_set():
                             self.show("paused", f"Not listening while {now} uses the mic") if now else self.rest()
                         blocked = now
-                    if blocked or self.busy.is_set():  # a call, or Jarvis's own voice
+                    if blocked or self.talking:  # a call, or Jarvis's own voice
                         self.phrases.reset()
                         continue
                     sound = np.frombuffer(piece, np.int16).astype(np.float32) / 32768
                     was = self.phrases.speaking
                     phrase = self.phrases.add(piece, float(np.sqrt(np.mean(sound * sound))) if len(sound) else 0.0)
-                    if self.phrases.speaking and not was:
+                    free = not self.busy.is_set()
+                    if self.phrases.speaking and not was and free:
                         self.show("listening", "Listening")
-                    elif was and not self.phrases.speaking and not phrase:
+                        self.glance()
+                    elif was and not self.phrases.speaking and not phrase and free:
                         self.rest()
                     if phrase:
-                        self.busy.set()
-                        self.heard.put(np.frombuffer(phrase, np.int16).astype(np.float32) / 32768)
+                        whole = np.frombuffer(phrase, np.int16).astype(np.float32) / 32768
+                        if free:
+                            self.busy.set()
+                            self.heard.put(whole)
+                        else:
+                            threading.Thread(target=self.steer, args=(whole,), daemon=True).start()
             except OSError as e:
                 if not failed:
                     print(f"microphone: {e}", file=sys.stderr)
                     self.show("paused", "I can't hear you. Check the microphone")
                 failed = True
                 time.sleep(3)
+
+    def steer(self, sound) -> None:
+        """Someone kept talking while Jarvis was thinking: take the change in, and answer both together."""
+        text = self.jarvis.words(sound).strip()
+        if _NOISE.match(text) or self.talking or not self.busy.is_set():
+            return
+        self.added = "" if _STOP.match(text) else text
+        self.stop.set()
+
+    def cut(self) -> None:
+        """Esc twice: stop talking, and close a guide."""
+        self.stop.set()
+        self.close()
+        self.overlay.send(reply="", unmark=True)
+        if not self.busy.is_set():
+            self.rest()
 
     # ---- answering
     def run(self) -> None:
@@ -191,46 +258,260 @@ class Companion:
         threading.Thread(target=self.listen, daemon=True).start()
         threading.Thread(target=lambda: self.desktop.pause_key(self.toggle) or print("Ctrl+Alt+J is taken by another app", file=sys.stderr),
                          daemon=True).start()
+        threading.Thread(target=self.desktop.escape_twice, args=(self.cut, lambda: self.busy.is_set() or self.walk or self.interview),
+                         daemon=True).start()
         while True:
             sound = self.heard.get()
             self.stop.clear()
+            self.added = ""
             try:
-                self.hear(self.jarvis.words(sound))
+                text = self.jarvis.words(sound)
+                self.hear(text)
+                while self.added:  # said while it was thinking
+                    text, self.added = f"{text} {self.added}", ""
+                    self.stop.clear()
+                    self.hear(text)
             except Exception as e:  # one bad answer must not end Jarvis
                 print(f"answering failed: {type(e).__name__}: {e}", file=sys.stderr)
                 self.overlay.send(state="ready", label="Something went wrong. Try again", unmark=True)
             finally:
-                time.sleep(0.25)  # let the last of its own voice fade before listening again
                 self.busy.clear()
+                self.turn += 1
+                threading.Thread(target=self._fade, args=(self.turn,), daemon=True).start()
 
     def hear(self, text: str) -> None:
         text = text.strip()
-        if _NOISE.match(text):
+        if _NOISE.match(text) and not (self.interview or self.walk):
             return self.rest()
         if _PAUSE.match(text):
             self.busy.clear()
             return self.toggle()
         self.overlay.send(reply="", unmark=True)
-        if _STOP.match(text):
-            return self.rest()
         if _QUIT.match(text):
             raise SystemExit
-        if _GUIDE.search(text):
-            webbrowser.open(self.guide_url)
+        if (self.walk or self.interview) and (_END.match(text) or _STOP.match(text)):
+            return self.finish()
+        if _STOP.match(text):
             return self.rest()
+        if self._setting(text) or self._guide(text):
+            return self.rest()
+        self.show("thinking", short(text))
+        if self.interview and not _ASKS.search(text):
+            return self.write_down(text)
         self.answer(text)
 
+    def _setting(self, text: str) -> bool:
+        if _QUIETER.search(text) or _LOUDER.search(text):
+            self.settings["aloud"] = bool(_LOUDER.search(text)) and not _QUIETER.search(text)
+        elif m := _SIZE.search(text):
+            self.settings["font"] = max(12, min(30, self.settings["font"] + (-3 if "smaller" in m[0].lower() else 4)))
+            self.overlay.send(font=self.settings["font"])
+        else:
+            return False
+        self._save("settings.json", self.settings)
+        self.say("Like this?" if _SIZE.search(text) else "Okay.", None)
+        return True
+
+    # ---- guides
+    def _guide(self, text: str) -> bool:
+        """Things Jarvis knows how to do without asking the model."""
+        if self.interview:
+            if _NEXT.match(text):
+                self.step(1)
+            elif _BACK.match(text):
+                self.step(-1)
+            elif _OVER.match(text):
+                self.interview.answers, self.interview.at = {}, 0  # the last saved file stays until they say something new
+                self._list()
+                self.say(self.interview.question, None)
+            elif _UNDO.match(text):
+                self.say("Removed. " + self.interview.question if self.interview.undo() else "There's nothing to remove here.", None)
+                self._keep()
+            elif _READ.search(text):
+                self.say(" ".join(self.interview.answers.get(self.interview.stage, [])) or "You haven't said anything for this step yet.", None)
+            else:
+                return bool(_NOISE.match(text))
+            return True
+        if self.walk and _NEXT.match(text):
+            if self.walk.at + 1 >= len(self.walk.steps):
+                self.say("That's the whole path. Ask me about any task you open.", None)
+                self.finish()
+            else:
+                self.walk.at += 1
+                self.point()
+            return True
+        if self.walk and _NOISE.match(text):
+            return True
+        if _GUIDE.search(text):
+            webbrowser.open(self.guide_url)
+        elif _START.search(text):
+            self.begin_walk()
+        elif _DESIGN.search(text):
+            self.begin(guides.design())
+        elif _REVIEW.search(text):
+            self.begin(guides.review())
+        elif _WORK.search(text) and self.boards:
+            self.today()
+        else:
+            return False
+        return True
+
+    def today(self) -> None:
+        """What to work on, straight from Stationhouse."""
+        self.close()
+        mine = [t for _, b in self.boards for t in b["mine"]]
+        project, board = max(self.boards, key=lambda pb: len(pb[1]["open"]))
+        rows = [[t["title"], "now"] for t in mine[:3]] + [[t["title"], "todo"] for t in board["open"][:6 - len(mine[:3])]]
+        if not rows:
+            return self.say("Nothing is open to claim right now. You could propose a task, and I can help you design it.", None)
+        self.overlay.send(list={"title": "Yours, then open to start" if mine else f"Open in {project}", "items": rows})
+        text = f"You have {len(mine)} unfinished. The first is {mine[0]['title']}. " if mine else ""
+        if board["open"]:
+            text += f"{project} has {len(board['open'])} tasks open to anyone. Say, walk me through starting a task, and I'll show you where to go."
+        self.say(text, None)
+
+    def begin_walk(self) -> None:
+        self.close()
+        best = max(self.boards, key=lambda pb: len(pb[1]["open"]), default=None)
+        self.walk = guides.start_a_task(best[0] if best and best[1]["open"] else None)
+        lines, _ = self.seen()
+        place = self.walk.place(lines)
+        self.walk.at = -1 if place is None else place
+        if self.walk.at < 0:
+            self.say("I'll open Stationhouse, and we'll go one step at a time.", None)
+            webbrowser.open(guides.SITE)
+            self.walk.at = 0
+            self._list()
+        else:
+            self.point(lines)
+        threading.Thread(target=self._follow, args=(self.walk, place), daemon=True).start()
+
+    def _follow(self, walk, told: int | None) -> None:
+        """While a walk is open, notice when the page changes and move to the step it shows."""
+        before = None
+        idle = time.monotonic()
+        shot = self._path("follow.bmp")
+        while self.walk is walk and time.monotonic() - idle < 300:
+            time.sleep(1.2)
+            if self.busy.is_set() or self.phrases.speaking or self.paused:
+                continue
+            try:
+                self.desktop.photograph(shot)
+                changed, now = self.desktop.screen_changed(shot, before)
+                if not changed:
+                    continue
+                before = now
+                lines = self._read(shot)
+            except OSError as e:
+                print(f"following failed: {e}", file=sys.stderr)
+                continue
+            finally:
+                if os.path.exists(shot):
+                    os.unlink(shot)
+            place = walk.place(lines)
+            if place is None or self.walk is not walk or self.busy.is_set():
+                continue
+            if place != told:
+                idle, told, walk.at = time.monotonic(), place, place
+                self.busy.set()
+                self.stop.clear()
+                try:
+                    self.point(lines)
+                    self.rest()
+                finally:
+                    self.busy.clear()
+            else:  # the page moved under the circle
+                box = guides.locate(lines, walk.steps[place].find)
+                self.overlay.send(**({"mark": box} if box else {"unmark": True}))
+        if self.walk is walk:
+            self.finish()
+
+    def point(self, lines: list | None = None) -> None:
+        step = self.walk.steps[self.walk.at]
+        self._list()
+        if lines is None:
+            lines, _ = self.look()
+        self.say(step.say, guides.locate(lines, step.find))
+
+    def begin(self, interview) -> None:
+        self.close()
+        interview.answers = self._load(interview.file + ".json")
+        again = any(interview.answers.values())
+        interview.at = interview.first_gap()
+        self.interview = interview
+        self._list()
+        self.say("Welcome back. I kept your earlier answers." if again else interview.hello, None)
+        if not self.stop.is_set():
+            self.say(interview.question, None)
+
+    def write_down(self, text: str) -> None:
+        """Keep the person's words exactly, then ask one question that makes them think further."""
+        i = self.interview
+        i.add(text)
+        self._keep()
+        self._list()
+        prompt = [{"role": "system", "content": "You coach someone new to AI research. They must do their own thinking. Reply with ONE short "
+                   "question, under 20 words, about the biggest gap in what they said. Never suggest an answer, and never praise."},
+                  {"role": "user", "content": f"The step is: {i.stage}. {i.question}\nThey said: {' '.join(i.answers[i.stage])[:1200]}"}]
+        ask = next(sentences(self._until_stopped(self.jarvis.reply(prompt))), "")
+        if self.stop.is_set():
+            return self.rest()
+        ask = aim(ask, [])[0]
+        self.say(ask if ask.endswith("?") else "Got it. Add more, or say next.", None)
+        self.rest()
+
+    def step(self, by: int) -> None:
+        i = self.interview
+        if i.at + by >= len(i.stages):
+            return self.finish()
+        i.at = max(0, i.at + by)
+        self._list()
+        self.say(i.question, None)
+
+    def _keep(self) -> None:
+        i = self.interview
+        self._save(i.file + ".json", i.answers)
+        (self.home / i.file).write_text(i.text(), encoding="utf-8")
+
+    def _list(self) -> None:
+        g = self.interview or self.walk
+        if self.interview:
+            items = [[n, "now" if k == g.at else "done" if g.answers.get(n) else "todo"] for k, (n, _) in enumerate(g.stages)]
+        else:
+            items = [[s.title, "done" if k < g.at else "now" if k == g.at else "todo"] for k, s in enumerate(g.steps)]
+        self.overlay.send(list={"title": g.title, "items": items})
+
+    def close(self) -> None:
+        self.walk = self.interview = None
+        self.overlay.send(unlist=True)
+
+    def finish(self) -> None:
+        i, self.walk, self.interview = self.interview, None, None
+        if i and any(i.answers.values()):
+            text = f"I saved your words in Documents, Stationhouse, {i.file.split('.')[0].lower().replace('-', ' ')}."
+            if i.file == "DESIGN.md":
+                try:
+                    out = platform.check_design(str(self.home / i.file))
+                    gaps = list(dict.fromkeys(f["section"] for f in out["findings"] if f.get("section")))
+                    text += " Every part is filled in, so it's ready for Stationhouse's review." if out["ready"] else f" Still to do: {', '.join(gaps)}."
+                except platform.StationhouseError as e:
+                    print(f"design check: {e}", file=sys.stderr)
+            self.say(text, None)
+        self.overlay.send(unlist=True, unmark=True, reply="")
+        self.rest()
+
     def answer(self, question: str) -> None:
-        self.show("thinking", "Looking")
-        lines, picture = self.look()
-        self.show("thinking", "Thinking")
+        lines, picture = self.seen()
         user = {"role": "user", "content": f"<screen>\n{numbered(lines)}\n</screen>\n\n{question[:800]}"}
         if self.notes and _NOTES.search(question):
             user["content"] = f"<notes>\n{self.notes}\n</notes>\n{user['content']}"
         if picture:
             user["images"] = [picture]
+        if g := self.interview or self.walk:
+            step = g.question if self.interview else g.steps[max(g.at, 0)].say
+            user["content"] = f"(They are partway through: {g.title}. The current step: {step})\n{user['content']}"
         said = []
-        for sentence in sentences(self.jarvis.reply([{"role": "system", "content": RULES}, *self.history[-6:], user])):
+        for sentence in sentences(self._until_stopped(self.jarvis.reply([{"role": "system", "content": RULES}, *self.history[-6:], user]))):
             if self.stop.is_set():
                 break
             words, box = aim(sentence, lines)
@@ -242,47 +523,88 @@ class Companion:
             self.say(words, box)
         if not said and not self.stop.is_set():
             self.say("I don't have an answer for that. Try asking another way.", None)
+        if self.added:  # they changed the question: the next answer covers both
+            return
         self.history += [{"role": "user", "content": question[:800]}, {"role": "assistant", "content": " ".join(said)[:600]}] if said else []
         self.rest()
         if self.stop.is_set():
             self.overlay.send(reply="", unmark=True)
-        else:
-            threading.Thread(target=self._fade, args=(len(self.history),), daemon=True).start()
 
-    def _fade(self, turn) -> None:
-        """Take the answer off the screen after a while, unless a new one has replaced it."""
-        time.sleep(8)
-        if turn == len(self.history) and not self.busy.is_set():
-            self.overlay.send(reply="", unmark=True)
+    def _fade(self, turn: int) -> None:
+        """Take an old answer off the screen, and later the list, unless something newer is going on."""
+        for wait, clear in ((8, {"reply": "", "unmark": True}), (17, {"unlist": True})):
+            time.sleep(wait)
+            if turn != self.turn or self.busy.is_set() or self.walk or self.interview:
+                return
+            self.overlay.send(**clear)
+
+    def _until_stopped(self, pieces):
+        for piece in pieces:
+            if self.stop.is_set():
+                pieces.close()
+                return
+            yield piece
+
+    def glance(self) -> None:
+        """Look while the person is still talking, so the answer can start sooner."""
+        self.overlay.send(reply="", unmark=True)
+        box: queue.Queue = queue.Queue(maxsize=1)
+        self.early = (time.monotonic(), box)
+        threading.Thread(target=lambda: box.put(self.look()), daemon=True).start()
+
+    def seen(self) -> tuple[list, str | None]:
+        early, self.early = self.early, None
+        if early and time.monotonic() - early[0] < 20:
+            return early[1].get(timeout=60)
+        return self.look()
+
+    def _read(self, shot: str) -> list:
+        lines = self.worker.ask(do="read", path=shot, large=shot + ".large.bmp")["lines"]
+        if os.path.exists(shot + ".large.bmp"):
+            os.unlink(shot + ".large.bmp")
+        # Jarvis's own checklist is on the screen too. It fills the top right corner, so leave that part out.
+        card = (self.walk or self.interview) is not None
+        return [s for s in guides.segments(lines) if not (card and s[1] > 1 - 330 / self.width and s[2] < 0.36)]
 
     def look(self) -> tuple[list, str | None]:
         """The lines of text on the screen with their places, and a small picture when there is little text."""
-        shot = self._path("screen.bmp")
+        shot = self._path(f"{threading.get_ident()}.bmp")
         try:
             time.sleep(0.25)  # the last answer is fading off the screen
             self.desktop.photograph(shot)
-            lines = self.worker.ask(do="read", path=shot, large=self._path("large.bmp"))["lines"]
+            lines = self._read(shot)
             if sum(len(line[0].split()) for line in lines) >= 25:
                 return lines, None
-            self.worker.ask(do="shrink", path=shot, to=self._path("small.jpg"))
-            with open(self._path("small.jpg"), "rb") as f:
+            self.worker.ask(do="shrink", path=shot, to=self._path("screen.jpg"))
+            with open(self._path("screen.jpg"), "rb") as f:
                 return lines, base64.b64encode(f.read()).decode()
         except OSError as e:
             print(f"looking failed: {e}", file=sys.stderr)
             return [], None
         finally:
-            for name in ("screen.bmp", "large.bmp", "small.jpg"):
+            for name in (os.path.basename(shot), "screen.jpg"):
                 if os.path.exists(self._path(name)):
                     os.unlink(self._path(name))
 
     def say(self, words: str, box: dict | None) -> None:
         path = self._path("voice.wav")
+        if self.settings["aloud"]:
+            self.deaf_until = float("inf")
         try:
+            self._say(words, box, path)
+        finally:
+            self.deaf_until = time.monotonic() + 0.25 if self.settings["aloud"] else 0.0
+
+    def _say(self, words: str, box: dict | None, path: str | None) -> None:
+        try:
+            if not self.settings["aloud"]:
+                raise OSError("captions only")
             self.worker.ask(do="speak", text=words, to=path)
             with wave.open(path) as w:
                 seconds = w.getnframes() / w.getframerate()
         except (OSError, wave.Error, EOFError) as e:
-            print(f"speaking failed: {e}", file=sys.stderr)
+            if self.settings["aloud"]:
+                print(f"speaking failed: {e}", file=sys.stderr)
             path, seconds = None, 1 + len(words) / 18  # long enough to read it instead
         self.overlay.send(state="talking", label="", reply=words, **({"mark": box} if box else {"unmark": True}))
         if path:
@@ -297,6 +619,7 @@ class Companion:
             for p in platform.projects()["items"]:
                 try:
                     b = platform.board(p["id"])
+                    self.boards.append((p["title"], b))
                 except platform.StationhouseError:
                     continue
                 show = lambda rows: "; ".join(t["title"] for t in rows[:6]) or "none"  # noqa: E731

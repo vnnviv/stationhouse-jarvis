@@ -128,21 +128,35 @@ There is no window and no button. A small light at the top of the screen shows t
 
 | To do this | Say or press |
 | --- | --- |
-| Ask something | Just say it |
-| Cut off an answer | **Ctrl+Alt+J** |
+| Ask something | Just say it. More words added while Jarvis is thinking change the question |
+| See what is open | "What can I work on?" |
+| Be shown where to go | "Walk me through starting a task" |
+| Plan an experiment aloud | "Help me design an experiment" |
+| Prepare a review | "Help me review this" |
+| Move through a guide | "Next", "back", "undo that", "read that back", "stop" |
+| Cut off an answer | **Esc** twice, or **Ctrl+Alt+J** |
+| Read instead of listen | "Captions only", "talk out loud again", "make the text bigger" |
 | Turn the microphone off or on | **Ctrl+Alt+J** when Jarvis is quiet, or say "stop listening" to turn it off |
 | Clear the screen | "Never mind" |
 | Open the research screen | "Open the guide" |
 | Close Jarvis | "Goodbye Jarvis" |
 
+**Guides** show a checklist at the top right.
+
+- **Starting a task** circles the real button for each step and moves on when the page changes. The contributor presses every button.
+- **Designing** asks about the six parts of a Stationhouse design, one at a time. It writes down what the person says, word for word, in `Documents\Stationhouse\DESIGN.md`, asks one question about the biggest gap, and runs `stationhouse design check` at the end. It continues where it stopped the next time.
+- **Reviewing** asks six questions about someone's result and keeps the answers in `REVIEW-NOTES.md`. Nothing is posted.
+
+The steps and questions are fixed, so they do not depend on the language model. Only the follow-up question does.
+
 | Part | How it works |
 | --- | --- |
 | Hearing | The microphone stays open while the light is on. Sound is held in memory, turned into words by `faster-whisper`, and dropped. Jarvis stops listening while another app, such as a call, uses the microphone. |
-| Seeing | One picture of the main screen is taken after each question, read by the text reader built into Windows, and deleted. The picture itself goes to the model only when the screen has little text. |
+| Seeing | One picture of the main screen is taken when someone starts to speak, read by the text reader built into Windows, and deleted. While the task guide is open, a new picture is compared with the last one about every second. The picture itself goes to the model only when the screen has little text. |
 | Pointing | The model names a numbered line of the text it was given, and Jarvis circles that line. |
 | Speaking | A voice installed with Windows. |
 
-Sound, pictures and answers stay on the computer. Limits:
+Sound, pictures and answers stay on the computer. The overlay, checklists, drawing on the screen, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
 
 - Everything visible on the main screen is read when a question is asked, including private messages.
 - Anyone near the microphone can be heard. The model is told to ignore talk that is meant for someone else, but it can get this wrong. Pause Jarvis when other people have not agreed to it.

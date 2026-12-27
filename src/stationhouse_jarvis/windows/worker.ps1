@@ -24,7 +24,8 @@ function Read-Words($path) {
             $x = ($r | Measure-Object X -Minimum).Minimum; $y = ($r | Measure-Object Y -Minimum).Minimum
             $x2 = ($r | ForEach-Object { $_.X + $_.Width } | Measure-Object -Maximum).Maximum
             $y2 = ($r | ForEach-Object { $_.Y + $_.Height } | Measure-Object -Maximum).Maximum
-            , @($line.Text, ($x / $w), ($y / $h), (($x2 - $x) / $w), (($y2 - $y) / $h))
+            , @($line.Text, ($x / $w), ($y / $h), (($x2 - $x) / $w), (($y2 - $y) / $h),
+                @($line.Words | ForEach-Object { , @($_.Text, ($_.BoundingRect.X / $w), ($_.BoundingRect.Y / $h), ($_.BoundingRect.Width / $w), ($_.BoundingRect.Height / $h)) }))
         })
         @{ lines = $lines }
     } finally { $stream.Dispose() }
@@ -59,5 +60,5 @@ while ($null -ne ($line = $reader.ReadLine())) {
             'speak' { Save-Speech $m.text $m.to }
         }
     } catch { $answer = @{ error = "$_" } }
-    $writer.WriteLine((ConvertTo-Json -Compress -Depth 5 -InputObject $answer))
+    $writer.WriteLine((ConvertTo-Json -Compress -Depth 7 -InputObject $answer))
 }

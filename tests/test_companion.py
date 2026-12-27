@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from stationhouse_jarvis import companion, desktop
+from stationhouse_jarvis import companion, desktop, guides, platform
 
 LINES = [["Marin Neuron Atlas", .1, .1, .2, .02], ["Start my own", .7, .5, .1, .03], ["OK", .5, .9, .02, .02]]
 
@@ -68,7 +68,7 @@ class Desk:
             def ask(self, **m):
                 desk.asked.append(m["do"])
                 if m["do"] == "read":
-                    return {"lines": [*LINES, ["word " * 30, 0, 0, 1, 1]] if desk.much else LINES}
+                    return {"lines": [*desk.lines, ["word " * 30, 0, .5, 1, 1]] if desk.much else desk.lines}
                 if m["do"] == "speak":
                     with wave.open(m["to"], "wb") as w:
                         w.setparams((1, 2, 16000, 0, "NONE", ""))
@@ -76,10 +76,13 @@ class Desk:
                 else:
                     Path(m["to"]).write_bytes(b"jpg")
                 return {"ok": True}
-        self.Helper, self.much = Helper, True
+        self.Helper, self.much, self.lines = Helper, True, LINES
 
     def click_through(self, pid):
         return 6
+
+    def screen_width(self):
+        return 1536
 
     def photograph(self, path):
         Path(path).write_bytes(b"bmp")
@@ -97,9 +100,40 @@ class Model:
         yield from self.answer
 
 
+HOME = []
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    HOME[:] = [tmp_path]
+    opened = []
+    monkeypatch.setattr(companion.webbrowser, "open", opened.append)
+    monkeypatch.setattr(companion.Companion, "_follow", lambda *a: None)
+    return opened
+
+
 def jarvis(*answer):
     desk, model = Desk(), Model(answer)
-    return companion.Companion(model, "http://guide", desk), desk, model
+    return companion.Companion(model, "http://guide", desk, HOME[0]), desk, model
+
+
+def said(desk):
+    return [m["reply"] for m in desk.shown if m.get("state") == "talking"]
+
+
+def rows(desk):
+    return next(m["list"]["items"] for m in reversed(desk.shown) if m.get("list"))
+
+
+def words(text, y=.1):
+    """One line as Windows reads it: each entry is a word group, with a wide gap after it."""
+    out, x = [], .1
+    for group in text.split("|"):
+        for w in group.split():
+            out.append([w, x, y, .01 * len(w), .02])
+            x += .01 * len(w) + .005
+        x += .04
+    return [" ".join(w[0] for w in out), .1, y, x, .02, out]
 
 
 def test_a_question_is_answered_aloud_with_a_circle_on_the_screen():
@@ -158,3 +192,103 @@ def test_app_names():
 def test_scripts_never_send_or_click():
     text = " ".join((Path(desktop.__file__).parent / "windows" / f).read_text() for f in ("overlay.ps1", "worker.ps1"))
     assert not re.search(r"SendKeys|mouse_event|Invoke-WebRequest|WebClient|https://", text)
+
+
+MENU = words("Overview|Activity|Tasks|Posts|Results")
+
+
+def test_a_menu_read_as_one_line_is_split_into_its_buttons():
+    parts = guides.segments([MENU])
+    assert [p[0] for p in parts] == ["Overview", "Activity", "Tasks", "Posts", "Results"]
+    assert guides.locate(parts, ("Tasks",))["x"] == parts[2][1]
+    assert guides.locate(guides.segments([words("Open to claim|Propose a task")]), ("Open to claim",))["w"] < .2
+
+
+def test_a_walk_starts_from_the_page_that_is_open_and_circles_the_button(home):
+    c, desk, model = jarvis()
+    desk.lines = [words("All projects"), MENU]
+    c.hear("Walk me through starting a task")
+    assert rows(desk)[:2] == [["Pick a project", "done"], ["Open its tasks", "now"]]
+    assert next(m["mark"] for m in reversed(desk.shown) if m.get("mark")) == guides.locate(guides.segments([MENU]), ("Tasks",))
+    assert not model.sent and not home
+    c.hear("next")
+    assert rows(desk)[2][1] == "now"
+    c.hear("stop")
+    assert c.walk is None and desk.shown[-1]["state"] == "ready"
+
+
+def test_a_walk_opens_the_site_when_it_is_not_on_the_screen(home):
+    c, desk, _ = jarvis()
+    desk.lines = [["Inbox", .1, .1, .1, .02]]
+    c.hear("show me how to claim a task")
+    assert home == [guides.SITE] and c.walk.at == 0
+
+
+def test_the_design_guide_keeps_the_persons_own_words(monkeypatch):
+    c, desk, model = jarvis("What would prove you wrong? You should use seeds.")
+    c.hear("Help me design an experiment")
+    c.hear("Cooking posts raise the score as much.")
+    assert said(desk)[-1] == "What would prove you wrong?"
+    assert "## Claim\n\nCooking posts raise the score as much." in (HOME[0] / "DESIGN.md").read_text()
+    c.hear("next")
+    c.hear("Fifty prompts.")
+    c.hear("Undo that.")
+    assert "Fifty" not in (HOME[0] / "DESIGN.md").read_text()
+    monkeypatch.setattr(platform, "check_design", lambda p: {"ready": False, "findings": [{"section": "Noise"}]})
+    c.hear("That's all.")
+    assert said(desk)[-1].endswith("Still to do: Noise.") and c.interview is None
+    again, desk2, _ = jarvis()
+    again.hear("let's continue my design")
+    assert again.interview.at == 1 and "Welcome back" in said(desk2)[0]
+
+
+def test_a_question_during_a_guide_is_answered_and_not_written_down():
+    c, desk, model = jarvis("It is a comparison.")
+    c.hear("Let's design something")
+    c.hear("What is a control?")
+    assert not c.interview.answers and "Experiment design" in model.sent[-1][-1]["content"]
+
+
+def test_what_to_work_on_comes_from_stationhouse_and_not_the_model():
+    c, desk, model = jarvis("no.")
+    c.boards = [("CB", {"open": [], "mine": []}), ("Marin", {"open": [{"title": "Find the Evil Neuron"}], "mine": [{"title": "My task"}]})]
+    c.hear("What can I work on?")
+    assert rows(desk) == [["My task", "now"], ["Find the Evil Neuron", "todo"]] and not model.sent
+
+
+def test_words_added_while_thinking_change_the_question():
+    c, desk, model = jarvis("ok.")
+    c.busy.set()
+    c.jarvis.words = lambda sound: "the second one"
+    c.steer(None)
+    assert c.stop.is_set() and c.added == "the second one"
+    c.deaf_until, c.added = float("inf"), ""  # while it talks, it would only hear itself
+    c.steer(None)
+    assert not c.added
+
+
+def test_captions_only_and_text_size_are_remembered():
+    c, desk, _ = jarvis()
+    c.stop.set()
+    c.hear("Captions only please")
+    c.hear("Make the text bigger")
+    assert not desk.played
+    again, desk2, _ = jarvis()
+    assert again.settings == {"aloud": False, "font": 20} and {"font": 20} in desk2.shown
+
+
+def test_the_checklist_is_not_read_back_as_part_of_the_page():
+    c, desk, _ = jarvis()
+    desk.lines = [["Tasks", .85, .15, .05, .02], ["Tasks", .3, .15, .05, .02]]
+    assert len(c.look()[0]) == 3
+    c.walk = guides.start_a_task(None)
+    assert [line[1] for line in c.look()[0]] == [.3, 0]
+
+
+def test_a_changed_screen_is_noticed(tmp_path):
+    p = tmp_path / "a.bmp"
+    p.write_bytes(bytes(54) + bytes(4_000_000))
+    changed, first = desktop.screen_changed(str(p), None)
+    assert changed and not desktop.screen_changed(str(p), first)[0]
+    p.write_bytes(bytes(54) + b"\xff" * 400_000 + bytes(3_600_000))
+    assert desktop.screen_changed(str(p), first)[0]

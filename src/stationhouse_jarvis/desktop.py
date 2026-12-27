@@ -102,6 +102,17 @@ def click_through(pid: int) -> int:
     return len(done)
 
 
+def screen_width() -> float:
+    """The main screen's width in the units the overlay is drawn in."""
+    user = ctypes.WinDLL("user32")
+    user.SetThreadDpiAwarenessContext.argtypes, user.SetThreadDpiAwarenessContext.restype = [ctypes.c_void_p], ctypes.c_void_p
+    before = user.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    try:
+        return user.GetSystemMetrics(0) * 96 / (user.GetDpiForSystem() or 96)
+    finally:
+        user.SetThreadDpiAwarenessContext(before)
+
+
 def photograph(path: str) -> None:
     """Save a picture of the main screen, at its real size, as a BMP file."""
     from ctypes import wintypes
@@ -230,6 +241,36 @@ def pause_key(pressed) -> bool:
         if message.message == 0x0312:
             pressed()
     return True
+
+
+def escape_twice(pressed, wanted) -> None:
+    """Call `pressed` when Esc is hit twice within a second, while `wanted()` is true. Other apps still get the key."""
+    user = ctypes.WinDLL("user32")
+    user.GetAsyncKeyState.restype = ctypes.c_short
+    was, last = False, 0.0
+    while True:
+        if not wanted():
+            was, last = False, 0.0
+            time.sleep(0.2)
+            continue
+        down = user.GetAsyncKeyState(0x1B) < 0
+        if down and not was:
+            now = time.monotonic()
+            if now - last < 1:
+                pressed()
+                now = 0.0
+            last = now
+        was = down
+        time.sleep(0.03)
+
+
+def screen_changed(path: str, before: bytes | None) -> tuple[bool, bytes]:
+    """Compare a few thousand points of a saved picture with the last one, which is far quicker than reading it."""
+    with open(path, "rb") as f:
+        now = f.read()[54::4 * 997]
+    if before is None or len(before) != len(now):
+        return True, now
+    return sum(abs(a - b) > 24 for a, b in zip(before, now)) > len(now) * 0.02, now
 
 
 def play(path: str, seconds: float, stop: threading.Event) -> None:

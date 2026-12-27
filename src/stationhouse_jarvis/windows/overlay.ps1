@@ -46,6 +46,28 @@ $top = New-Layer (($fullW - 680) / 2) 0 680 260 @"
   <Border x:Name='bubble' Opacity='0' Margin='0,8,0,0' CornerRadius='18' Background='#EE15191A' Padding='18,10' HorizontalAlignment='Center' MaxWidth='620'><TextBlock x:Name='reply' TextWrapping='Wrap' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='16' LineHeight='23' Foreground='White'/></Border>
 </StackPanel>
 "@
+# The checklist, at the top right.
+$side = New-Layer ($fullW - 316) 84 300 420 @"
+<Border x:Name='card' Opacity='0' VerticalAlignment='Top' CornerRadius='16' Background='#EE15191A' Padding='16,12'>
+  <StackPanel><TextBlock x:Name='title' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='13' FontWeight='SemiBold' Foreground='#9FE8D3' Margin='0,0,0,6' TextTrimming='CharacterEllipsis'/><StackPanel x:Name='rows'/></StackPanel>
+</Border>
+"@
+$card = $side.FindName('card'); $title = $side.FindName('title'); $rows = $side.FindName('rows')
+function Set-List($list) {
+    $title.Text = $list.title
+    $rows.Children.Clear()
+    foreach ($i in $list.items) {
+        $t = New-Object Windows.Controls.TextBlock
+        $t.Height = 25; $t.FontSize = 14.5; $t.TextTrimming = 'CharacterEllipsis'
+        $t.FontFamily = New-Object Windows.Media.FontFamily 'Segoe UI Variable Text, Segoe UI'
+        $sign, $colour = switch ($i[1]) { 'done' { [char]0x2713, '#8FD9B6' } 'now' { [char]0x25CF, '#FFFFFF' } default { [char]0x25CB, '#A9B2AF' } }
+        $t.Text = "$sign  $($i[0])"
+        $t.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($colour))
+        if ($i[1] -eq 'now') { $t.FontWeight = 'SemiBold' }
+        [void]$rows.Children.Add($t)
+    }
+    Set-Fade $card 1
+}
 # The circle drawn around something on the screen, and Jarvis's own pointer.
 $ink = New-Layer 0 0 $fullW $fullH @"
 <Canvas>
@@ -99,7 +121,7 @@ $link = New-Object Net.Sockets.TcpClient '127.0.0.1', ([int]$env:JARVIS_PORT)
 $reader = New-Object IO.StreamReader $link.GetStream(), ([Text.Encoding]::UTF8)
 $writer = New-Object IO.StreamWriter $link.GetStream(); $writer.AutoFlush = $true
 $writer.WriteLine($env:JARVIS_KEY)
-$layers = @($strips) + @($ink, $top)
+$layers = @($strips) + @($side, $ink, $top)
 foreach ($l in $layers) { $l.Show() }
 $writer.WriteLine('ready')
 $script:next = $reader.ReadLineAsync()
@@ -115,6 +137,9 @@ $timer.Add_Tick({
             if ($m.state) { Set-State $m.state $m.label }
             if ($null -ne $m.reply) { if ($m.reply) { $reply.Text = $m.reply; Set-Fade $bubble 1 150 } else { Set-Fade $bubble 0 } }
             if ($m.mark) { Set-Mark $m.mark }
+            if ($m.list) { Set-List $m.list }
+            if ($m.unlist) { Set-Fade $card 0 }
+            if ($m.font) { $reply.FontSize = $m.font; $reply.LineHeight = $m.font * 1.45 }
             if ($m.unmark) { Set-Fade $ring 0 200; Set-Fade $pointer 0 200 }
             if ($m.save) {  # for checking the drawing without photographing the person's screen
                 $r = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$fullW), ([int]$fullH), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
