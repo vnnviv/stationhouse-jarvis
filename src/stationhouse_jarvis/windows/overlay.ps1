@@ -23,7 +23,7 @@ $edge = 34
 $stops = "<GradientStop Color='#3CD6B4' Offset='0'/><GradientStop Color='#58A6FF' Offset='.5'/><GradientStop Color='#3CD6B4' Offset='1'/>"  # the same from both ends
 function New-Strip($x, $y, $w, $h, $flat, $fade) {
     $end = if ($flat) { '1,0' } else { '0,1' }
-    New-Layer $x $y $w $h "<Grid x:Name='glow' Opacity='0'><Grid.OpacityMask><LinearGradientBrush StartPoint='$($fade[0])' EndPoint='$($fade[1])'><GradientStop Color='#FF000000' Offset='0'/><GradientStop Color='#70000000' Offset='.18'/><GradientStop Color='#1C000000' Offset='.55'/><GradientStop Color='#00000000' Offset='1'/></LinearGradientBrush></Grid.OpacityMask><Rectangle><Rectangle.Fill><LinearGradientBrush StartPoint='0,0' EndPoint='$end'>$stops</LinearGradientBrush></Rectangle.Fill></Rectangle></Grid>"
+    New-Layer $x $y $w $h "<Grid x:Name='glow' Opacity='0'><Grid.OpacityMask><LinearGradientBrush StartPoint='$($fade[0])' EndPoint='$($fade[1])'><GradientStop Color='#FF000000' Offset='0'/><GradientStop Color='#70000000' Offset='.18'/><GradientStop Color='#1C000000' Offset='.55'/><GradientStop Color='#00000000' Offset='1'/></LinearGradientBrush></Grid.OpacityMask><Rectangle x:Name='paint'><Rectangle.Fill><LinearGradientBrush StartPoint='0,0' EndPoint='$end'>$stops</LinearGradientBrush></Rectangle.Fill></Rectangle></Grid>"
 }
 $strips = @(
     (New-Strip 0 0 $fullW $edge $true @('0,0', '0,1')), (New-Strip 0 ($fullH - $edge) $fullW $edge $true @('0,1', '0,0')),
@@ -92,6 +92,10 @@ function Set-Guiding($on) {
     $brush = New-Object Windows.Media.BrushConverter
     $box.BorderBrush = $brush.ConvertFromString($c); $box.Background = $brush.ConvertFromString('#26' + $c.Substring(1))
     $pill.BorderBrush = $brush.ConvertFromString($(if ($on) { $guideColour } else { '#30000000' }))
+    $edges = if ($on) { $guideColour, '#FFDC94', $guideColour } else { '#3CD6B4', '#58A6FF', '#3CD6B4' }
+    foreach ($s in $strips) {
+        foreach ($i in 0..2) { $s.FindName('paint').Fill.GradientStops[$i].Color = [Windows.Media.ColorConverter]::ConvertFromString($edges[$i]) }
+    }
 }
 function Set-Mark($m) {
     # The same space on every side. A new box fades in where it belongs; an open one glides to the next place.
