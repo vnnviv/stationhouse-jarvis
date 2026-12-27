@@ -435,6 +435,8 @@ class Session:
             lines = lines[:max(MOST_JUDGED, at_once)]
             named = [(f"{sources[n]['where']}: {sources[n]['title'][:60]}", line) for n, line in lines]
             judged: list = []
+            if at_once == 1 and len(lines) > 1 and hasattr(self.jarvis, "prime"):  # read what every check starts with once, and not again for each sentence
+                self.jarvis.prime(self._checking(idea, told))
             while len(judged) < len(lines):
                 if not self._set(turn, doing=f"Checking {len(lines)} sentences" if at_once > 1 else f"Checking sentence {len(judged) + 1} of {len(lines)}"):
                     return
@@ -475,20 +477,24 @@ class Session:
             print(f"weighing: {type(e).__name__}: {e}", file=sys.stderr)
             self._set(turn, step="ready", doing="", error="I couldn't sum this up. The sources are listed below, and you can read them yourself.")
 
+    def _checking(self, idea: str, told: str = "", rest: str = "") -> list:
+        """What the model is sent to check sentences. The part that is the same for all of them comes first."""
+        about = f"<question>{self.question}</question>\n" + (f"<context>{told}</context>\n" if told else "") + (f"<idea>{idea[:400]}</idea>\n" if idea else "")
+        return [{"role": "system", "content": JUDGE + (FIT if idea else "")}, {"role": "user", "content": about + rest}]
+
     def _judge(self, named: list, idea: str, told: str = "") -> list:
         """Whether each (source, sentence) answers the question, and how it fits the idea. A small model gets one at a time, because it judges a whole list too kindly."""
         kinds = {"about": {"type": "string", "maxLength": 100}, "helps": {"type": "string", "enum": ["answers", "partly", "other"]}}
         if idea:
             kinds["fit"] = {"type": "string", "enum": ["supports", "against", "mixed", "background"]}
         one = {"type": "object", "required": list(kinds), "properties": kinds}
-        about = f"<question>{self.question}</question>\n" + (f"<context>{told}</context>\n" if told else "") + (f"<idea>{idea[:400]}</idea>\n" if idea else "")
-        rules = JUDGE + (FIT if idea else "")
         if len(named) == 1:
-            got = [self.jarvis.choose([{"role": "system", "content": rules}, {"role": "user", "content": f"{about}<sentence>({named[0][0]}) {named[0][1][:420]}</sentence>"}], one, 70)]
+            got = [self.jarvis.choose(self._checking(idea, told, f"<sentence>({named[0][0]}) {named[0][1][:420]}</sentence>"), one, 70)]
         else:
             text = "\n".join(f"<sentence number=\"{i}\">({where}) {line[:420]}</sentence>" for i, (where, line) in enumerate(named, 1))
             one = {**one, "required": ["number", *kinds], "properties": {"number": {"type": "integer"}, **kinds}}
-            raw = self.jarvis.choose([{"role": "system", "content": rules + "\nJudge every sentence on its own, and give its number."}, {"role": "user", "content": about + text}],
+            system, user = self._checking(idea, told, text)
+            raw = self.jarvis.choose([{**system, "content": system["content"] + "\nJudge every sentence on its own, and give its number."}, user],
                                      {"type": "object", "required": ["sentences"], "properties": {"sentences": {"type": "array", "items": one}}}, 60 * len(named))
             by = {g.get("number"): g for g in raw.get("sentences") or []}
             got = [by.get(i, {}) for i in range(1, len(named) + 1)]  # one it skipped doesn't count

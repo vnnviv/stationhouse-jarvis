@@ -68,6 +68,37 @@ def test_ask_streams_the_answer_and_sends_the_page():
     assert "PAGE TEXT" in system["content"] and user["content"] == "what's open?" and got[0]["think"] is False
 
 
+@pytest.mark.parametrize("shows_prompts", [True, False])
+def test_reading_ahead_stops_right_after_the_last_word(shows_prompts):
+    """The marks that start an answer must not be read, or the model goes back too far and reads the screen again."""
+    got = []
+
+    class Ollama(BaseHTTPRequestHandler):
+        def do_POST(self):
+            what = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            got.append((self.path, what))
+            out = {"message": {"content": "x"}, "done": True}
+            if shows_prompts and what.get("_debug_render_only"):
+                out = {"_debug_info": {"rendered_template": "".join(f"[{m['role']}]{m['content'].strip()}[end]" for m in what["messages"]) + "[assistant]"}}
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(out).encode() + b"\n")
+
+        def log_message(self, *a):
+            pass
+
+    s = HTTPServer(("127.0.0.1", 0), Ollama)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    app.Jarvis("m", f"http://127.0.0.1:{s.server_port}").prime([{"role": "system", "content": "RULES"}, {"role": "user", "content": "<screen>\n1: Tasks\n</screen>\n\n"}])
+    s.shutdown()
+    assert all(what["options"] == {"num_ctx": app.CONTEXT, "num_predict": 1} for _, what in got)  # another size would load the model again
+    path, last = got[-1]
+    if shows_prompts:
+        assert path == "/api/generate" and last["raw"] is True and last["prompt"] == "[system]RULES[end][user]<screen>\n1: Tasks\n</screen>"
+    else:  # an Ollama without it still reads ahead the ordinary way
+        assert path == "/api/chat" and "_debug_render_only" not in last
+
+
 @pytest.mark.skipif(not platform._program(), reason="stationhouse-cli isn't installed")
 def test_design_check_reports_each_empty_stage(url):
     status, body, _ = call(url + "/api/check", json.dumps({"Claim": "Cooking text raises endorsement as much."}).encode())
