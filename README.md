@@ -148,7 +148,7 @@ There is no window and no button. A small light at the top of the screen shows t
 | Open the research screen | "Open the guide" |
 | Close Jarvis | "Goodbye Jarvis" |
 
-When Jarvis starts, it asks what the person needs. It answers questions by default, in teal. It shows someone around only when asked to, and then the box, the light and a label that says "Showing you around" are amber until the guide ends. A question asked during a guide is answered in teal first.
+When Jarvis starts, it asks what the person needs. It answers questions by default, in teal. It shows someone around only when asked to, and then the box, the light, the glow at the edges and a label that says "Showing you around" are amber until the guide ends. A question asked during a guide is answered in teal first.
 
 **Guides** show a checklist at the top right.
 
