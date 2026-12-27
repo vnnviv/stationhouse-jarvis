@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlparse
 
-from . import platform, research, web_sources
+from . import online, platform, research, web_sources
 from .voice import Voice
 
 STAGES = ("Claim", "Unit and metric", "Controls", "Data", "Noise", "Readout")
@@ -48,7 +48,8 @@ class Jarvis:
         self.voice = Voice()
         self.graphics = False  # whether the private Ollama is ours to start again
         self.listening = False  # the screen companion is hearing them, so the page needs no microphone
-        self.research = research.Session(self)
+        self.online = online.Online()
+        self.research = research.Session(online.Thinker(self, self.online))
 
     def status(self) -> dict:
         try:
@@ -57,7 +58,7 @@ class Jarvis:
             model = "ready" if self.model in names else "missing"
         except (OSError, ValueError):
             model = "off"
-        return {"model": model, "name": self.model, "voice": bool(importlib.util.find_spec("faster_whisper")), "listening": self.listening}
+        return {"model": model, "name": self.model, "voice": bool(importlib.util.find_spec("faster_whisper")), "listening": self.listening, "online": self.online.state()}
 
     def ask(self, question: str, page: str):
         """Yield the answer piece by piece."""
@@ -89,6 +90,8 @@ class Jarvis:
             self.voice.load()  # downloads the voice the first time
         except Exception as e:
             print(f"the natural voice isn't available: {type(e).__name__}: {e}", file=sys.stderr)
+        if self.online.on:  # leave the memory free until someone asks something that needs this computer's model
+            return
         try:
             for _ in self._chat([{"role": "user", "content": "hi"}], 1):
                 pass
@@ -123,7 +126,7 @@ class Jarvis:
                     return
         except (OSError, ValueError):
             pass
-        raise platform.LowMemory(f"Your computer has {left:.1f} GB of memory free and I need about {ROOM}. Close something big, such as a game or a lot of browser tabs, then ask me again.")
+        raise platform.LowMemory(f"Your computer has {left:.1f} GB of memory free and I need about {ROOM}. Close something big, such as a game or a lot of browser tabs, then ask me again." + ("" if self.online.on else " For research you can also turn on the online model."))
 
     def _chat(self, messages: list, limit: int, form: dict | None = None):
         body = {"model": self.model, "stream": True, "think": False, "keep_alive": "30m",
@@ -272,6 +275,8 @@ def handler(jarvis: Jarvis, port: int):
                 return self._reply(lambda: check(json.loads(body)))
             if self.path == "/api/session":
                 return self._reply(lambda: in_session(jarvis.research, json.loads(body)))
+            if self.path == "/api/online":
+                return self._reply(lambda: (lambda d: jarvis.online.turn(d["on"] is True, str(d.get("key") or ""), d.get("forget") is True))(json.loads(body)))
             if self.path == "/api/transcribe":
                 try:
                     return self._json({"text": jarvis.transcribe(body)})
@@ -303,7 +308,7 @@ def handler(jarvis: Jarvis, port: int):
                 return self._json({"error": "That question didn't arrive properly."}, 400)
             except (OSError, platform.StationhouseError) as e:
                 print(f"model failed: {e}", file=sys.stderr)
-                return self._json({"error": "The local model isn't answering. Start Ollama, then ask again. Everything else here still works."}, 502)
+                return self._json({"error": str(e) if isinstance(e, platform.ModelProblem) else "The local model isn't answering. Start Ollama, then ask again. Everything else here still works."}, 502)
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Cache-Control", "no-store")

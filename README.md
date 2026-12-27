@@ -136,7 +136,8 @@ The session opens with the research screen, or by saying "I have a research ques
 
 Some of this is enforced by the program and does not depend on the model:
 
-- The model picks quotes by number, so it cannot reword or invent one.
+- The program picks the sentences and the model only judges them, so it cannot reword or invent one. When a quote states a limit, or the next sentence does, that comes along.
+- A name in the question that no source mentions is pointed out, and no answer is given.
 - A sentence in the short answer must name a quote, share words with it, and contain no number that is missing from it. Otherwise it is listed as a guess with no source. A reason that is in no quote is cut off, and advice such as "you should" is not shown as an answer.
 - A note is made by leaving parts out, never by rewording. A part with a doubt or a "not" always stays.
 - Retracted papers are left out. A place that could not be searched is named.
@@ -149,6 +150,13 @@ Some of this is enforced by the program and does not depend on the model:
 | [Marginalia](https://marginalia-search.com) | Independent websites. Its shared key is often busy. A personal one can be set as `MARGINALIA_KEY` |
 | [Hacker News search](https://hn.algolia.com/api) | Web pages people shared there, used when Marginalia is busy |
 | A link the contributor adds | One web page. PDFs are not read |
+
+**Where the thinking happens.** On this computer, unless the contributor turns on the online model on the research page. That is meant for laptops without the free memory that `qwen3.5:4b` needs, which was about 5 GB on the laptop described above. It uses the open model [gpt-oss-120b](https://huggingface.co/openai/gpt-oss-120b) (Apache-2.0) through [Groq](https://console.groq.com/docs/rate-limits), with the contributor's own free key.
+
+- What goes to Groq: the question, the answers to Jarvis's questions, the thoughts and the quotes. What does not: sound, the screen, and every question outside a research session.
+- Groq says it does not keep this text by default, and may keep logs for up to 30 days to look into errors or abuse. This can be switched off in its [data controls](https://console.groq.com/settings/data-controls).
+- The free plan has a daily limit, about 100 requests when this was written. A question uses about four.
+- The key is kept in the user's local app folder, and one button deletes it.
 
 **Limits.** Abstracts are read, not full papers. The checks above catch unsupported numbers and missing sources, but a sentence can still misread its quote. Whether a quote fits an idea is the model's judgment. Quotes should be read in their source before they are relied on.
 
@@ -222,7 +230,7 @@ The steps and questions are fixed, so they do not depend on the language model. 
 | Knowing the projects | When Jarvis starts, it reads each project's own page, latest update and findings through the Stationhouse tool. A question gets the few passages that share its words. |
 | Speaking | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open speech model (Apache-2.0), through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). It is downloaded once, about 205 MB. A Windows voice is used if it cannot run. |
 
-Sound, pictures and answers stay on the computer. A web search in a research session sends only its search words, after a yes. The overlay, checklists, drawing on the screen, showing words before the voice, acting on short commands early, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
+Sound and pictures stay on the computer, and so do answers, except in a research session when the online model is turned on. A web search in a research session sends only its search words, after a yes. The overlay, checklists, drawing on the screen, showing words before the voice, acting on short commands early, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
 
 - Everything visible on the main screen is read when a question is asked, including private messages.
 - Anyone near the microphone can be heard. The model is told to ignore talk that is meant for someone else, but it can get this wrong. Pause Jarvis when other people have not agreed to it.

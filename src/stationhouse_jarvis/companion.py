@@ -533,7 +533,7 @@ class Companion:
                     text, self.added = f"{text} {self.added}", ""
                     self.stop.clear()
                     self.hear(text)
-            except platform.LowMemory as e:
+            except platform.ModelProblem as e:
                 self.say(str(e), None)
                 self.rest()
             except Exception as e:  # one bad answer must not end Jarvis
@@ -1169,7 +1169,9 @@ class Companion:
                     self.rest()
                     return True
             self.waiting = "web"
-            self.say(f"May I search the public web too? Only these words leave your computer: {', or '.join(s.searches)}. Say yes, or say Stationhouse only.", None)
+            service = getattr(s.jarvis, "where", "")
+            self.say(f"May I search the public web too? {'The search uses' if service else 'Only these words leave your computer:'} {', or '.join(s.searches)}. Say yes, or say Stationhouse only."
+                     + (f" Your question and what you say about it go to {service}, because you turned the online model on." if service else ""), None)
             self.rest()
             return True
         if _ONLY.search(text) or _NO.match(text):

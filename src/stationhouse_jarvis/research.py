@@ -20,7 +20,7 @@ from . import library, platform, web_sources
 EXPECT = "Before we look: what do you expect the answer to be, and why?"
 NEXT = ("What would change your mind about this?", "What else could explain it?", "What would you expect to see if you were wrong?")
 LOST = ("What would you look for next?", "Where did you hear about this first?", "What would count as evidence for you here?")
-MOST_SOURCES, MOST_JUDGED = 8, 6
+MOST_SOURCES, MOST_JUDGED, MOST_AT_ONCE = 8, 6, 14
 
 ASK = """You help someone new to AI research sharpen their own question. Give one short question back, under 16 words, in everyday words, that only
 they can answer: which case they mean, or what a vague word in their question means to them.
@@ -278,7 +278,7 @@ class Session:
     def state(self) -> dict:
         with self.lock:
             return {k: getattr(self, k) for k in ("step", "question", "asks", "searches", "web", "quotes", "result", "trouble", "doing", "error", "notes", "saved", "changes")} | {
-                "sources": [{k: s.get(k, "") for k in ("where", "title", "url", "date", "about")} for s in self.sources]}
+                "thinks": getattr(self.jarvis, "where", ""), "sources": [{k: s.get(k, "") for k in ("where", "title", "url", "date", "about")} for s in self.sources]}
 
     def _set(self, turn: int, **what) -> bool:
         """Show progress, unless the person has moved on to something else."""
@@ -397,11 +397,15 @@ class Session:
             if not lines:
                 self._set(turn, step="ready", doing="", quotes=[], result={**EMPTY, "near": bool(strange), "unseen": strange})
                 return
-            quotes = []
-            for at, (n, line) in enumerate(lines[:MOST_JUDGED], 1):
-                if not self._set(turn, doing=f"Checking sentence {at} of {min(len(lines), MOST_JUDGED)}"):
+            quotes, at_once = [], MOST_AT_ONCE if getattr(self.jarvis, "strong", False) else 1
+            lines = lines[:max(MOST_JUDGED, at_once)]
+            named = [(f"{sources[n]['where']}: {sources[n]['title'][:60]}", line) for n, line in lines]
+            judged: list = []
+            while len(judged) < len(lines):
+                if not self._set(turn, doing=f"Checking {len(lines)} sentences" if at_once > 1 else f"Checking sentence {len(judged) + 1} of {len(lines)}"):
                     return
-                helps, fit = self._judge(line, f"{sources[n]['where']}: {sources[n]['title'][:60]}", idea, told)
+                judged += self._judge(named[len(judged):len(judged) + at_once], idea, told)
+            for (n, line), (helps, fit) in zip(lines, judged):
                 if helps == "other":
                     continue
                 direct = helps == "answers" and not strange and not (_METHOD.search(line) and not _FOUND.search(line))  # saying what was done is no answer, and a line can't answer a question about something it never names
@@ -432,20 +436,29 @@ class Session:
             self._set(turn, step="ready", doing="", result=result)
         except (OSError, platform.StationhouseError) as e:
             print(f"weighing: {e}", file=sys.stderr)
-            self._set(turn, step="ready", doing="", error=(f"{e} There" if isinstance(e, platform.LowMemory) else "The local model isn't answering, so there") + " is no summary. The sources are listed below, and you can read them yourself.")
+            self._set(turn, step="ready", doing="", error=(f"{e} There" if isinstance(e, platform.ModelProblem) else "The local model isn't answering, so there") + " is no summary. The sources are listed below, and you can read them yourself.")
         except Exception as e:
             print(f"weighing: {type(e).__name__}: {e}", file=sys.stderr)
             self._set(turn, step="ready", doing="", error="I couldn't sum this up. The sources are listed below, and you can read them yourself.")
 
-    def _judge(self, line: str, where: str, idea: str, told: str = "") -> tuple[str, str]:
-        """One sentence at a time, because a small model judges a whole list too kindly."""
+    def _judge(self, named: list, idea: str, told: str = "") -> list:
+        """Whether each (source, sentence) answers the question, and how it fits the idea. A small model gets one at a time, because it judges a whole list too kindly."""
         kinds = {"about": {"type": "string", "maxLength": 100}, "helps": {"type": "string", "enum": ["answers", "partly", "other"]}}
         if idea:
             kinds["fit"] = {"type": "string", "enum": ["supports", "against", "mixed", "background"]}
-        got = self.jarvis.choose([{"role": "system", "content": JUDGE + (FIT if idea else "")},
-                                  {"role": "user", "content": f"<question>{self.question}</question>\n" + (f"<context>{told}</context>\n" if told else "") + (f"<idea>{idea[:400]}</idea>\n" if idea else "") + f"<sentence>({where}) {line[:420]}</sentence>"}],
-                                 {"type": "object", "required": list(kinds), "properties": kinds}, 70)
-        return str(got.get("helps")), str(got.get("fit")) if idea else "answers"
+        one = {"type": "object", "required": list(kinds), "properties": kinds}
+        about = f"<question>{self.question}</question>\n" + (f"<context>{told}</context>\n" if told else "") + (f"<idea>{idea[:400]}</idea>\n" if idea else "")
+        rules = JUDGE + (FIT if idea else "")
+        if len(named) == 1:
+            got = [self.jarvis.choose([{"role": "system", "content": rules}, {"role": "user", "content": f"{about}<sentence>({named[0][0]}) {named[0][1][:420]}</sentence>"}], one, 70)]
+        else:
+            text = "\n".join(f"<sentence number=\"{i}\">({where}) {line[:420]}</sentence>" for i, (where, line) in enumerate(named, 1))
+            one = {**one, "required": ["number", *kinds], "properties": {"number": {"type": "integer"}, **kinds}}
+            raw = self.jarvis.choose([{"role": "system", "content": rules + "\nJudge every sentence on its own, and give its number."}, {"role": "user", "content": about + text}],
+                                     {"type": "object", "required": ["sentences"], "properties": {"sentences": {"type": "array", "items": one}}}, 60 * len(named))
+            by = {g.get("number"): g for g in raw.get("sentences") or []}
+            got = [by.get(i, {}) for i in range(1, len(named) + 1)]  # one it skipped doesn't count
+        return [(g.get("helps") or "other", (g.get("fit") or "background") if idea else "answers") for g in got]
 
     # ---- 4. the person's own thoughts
     def think(self, said: str) -> dict:

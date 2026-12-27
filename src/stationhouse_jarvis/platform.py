@@ -34,8 +34,12 @@ class StationhouseError(RuntimeError):
     """A problem the person can act on, in plain words."""
 
 
-class LowMemory(StationhouseError):
-    """The computer has no room for the model. Its text is meant to be shown and spoken."""
+class ModelProblem(StationhouseError):
+    """The language model can't answer, and the text says what the person can do. It is meant to be shown and spoken."""
+
+
+class LowMemory(ModelProblem):
+    """The computer has no room for the model."""
 
 
 def _project(project: str) -> str:

@@ -94,7 +94,7 @@ function mic(put) {
 }
 const session = (body) => api("/api/session", body && JSON.stringify(body));
 const FIT = { supports: "Fits what you expected", against: "Goes against what you expected", mixed: "Partly fits", background: "Background", answers: "About your question" };
-let researchTimer = 0;
+let researchTimer = 0, online = null;
 
 function researchPage(first) {
   const root = el("div", { className: "research" }), say = el("p", { role: "status", className: "err" });
@@ -104,10 +104,28 @@ function researchPage(first) {
   const add = (box) => (t) => { box.value = (box.value.trim() + " " + t).trim(); box.dispatchEvent(new Event("input")); box.focus(); };
   const act = (b, f) => async () => { b().disabled = true; await f(); b().disabled = false; };
 
+  // Where the thinking happens. The person turns the online model on, and can turn it off at any time.
+  function thinking() {
+    const o = online, box = el("section", { className: "thinking" }), again = el("p", { role: "status", className: "err" });
+    const turn = async (b, body) => { b.disabled = true; again.textContent = ""; try { online = await api("/api/online", JSON.stringify(body)); s = await session(); draw(); } catch (e) { again.textContent = e.message; b.disabled = false; } };
+    if (o.on) {
+      const off = button("Turn it off", () => turn(off, { on: false })), forget = button("Turn it off and delete my key", () => turn(forget, { on: false, forget: true }));
+      box.append(el("h2", {}, `Thinking online, with ${o.service}`), el("p", {}, `Your question, your answers, your thoughts and the quotes go to ${o.service}, where the open model ${o.model} reads them. Your voice and your screen stay on this computer.`), el("div", { className: "row" }, off, forget));
+    } else {
+      const key = el("input", { type: "password", autocomplete: "off", "aria-label": `Your ${o.service} key`, placeholder: "Paste your key" });
+      const on = button("Turn it on", () => { if (o.has_key || key.value.trim()) turn(on, { on: true, key: key.value }); else key.focus(); });
+      box.append(el("details", {}, el("summary", {}, "Thinking on this computer. Use a stronger model online?"),
+        el("p", {}, `This helps when your computer is short of memory. Your question, your answers, your thoughts and the quotes would go to ${o.service}, where the open model ${o.model} reads them. Your voice and your screen would stay here.`),
+        o.has_key ? null : el("p", {}, "You need a free account and your own key. ", link("Get a key from " + o.service, "https://console.groq.com/keys"), ". The key is kept on this computer only."),
+        el("div", { className: "row" }, o.has_key ? null : key, on)));
+    }
+    box.append(again); return box;
+  }
+
   function askQuestion() {
     const q = area("Your research question", "", 3, { id: "question", placeholder: "For example: does changing one neuron change what a model says?" });
     const go = button("Start", act(() => go, async () => { if (q.value.trim()) { go.textContent = "Thinking of what to ask you…"; if (!await run({ do: "start", question: q.value })) go.textContent = "Start"; } else q.focus(); }), "main");
-    return [el("h1", {}, "What do you want to find out?"), el("p", {}, "I'll ask a few questions, look things up, and show you exactly what each source says. The thinking and the notes stay yours."), q, el("div", { className: "row" }, go, mic(add(q)))];
+    return [el("h1", {}, "What do you want to find out?"), el("p", {}, "I'll ask a few questions, look things up, and show you exactly what each source says. The thinking and the notes stay yours."), q, el("div", { className: "row" }, go, mic(add(q))), online && thinking()];
   }
 
   const typed = {};
@@ -119,7 +137,7 @@ function researchPage(first) {
       await run({ do: "look", web, searches: words.map((w) => w.value) });
     };
     return [el("h2", {}, "First, what do you think?"), el("p", { className: "quiet" }, "Skip any you like. Your answers help sort the evidence, and they stay in your notes as your own words."), boxes,
-      el("section", {}, el("h2", {}, "Where may I look this time?"), el("p", {}, "For a web search, only these words leave your computer. Change them if you like."), el("div", { className: "row words" }, words),
+      el("section", {}, el("h2", {}, "Where may I look this time?"), el("p", {}, s.thinks ? `The search uses only these words. Change them if you like. Your question and answers also go to ${s.thinks}, because you turned the online model on.` : "For a web search, only these words leave your computer. Change them if you like."), el("div", { className: "row words" }, words),
         el("div", { className: "row" }, button("Stationhouse and the web", () => look(true), "main"), button("Stationhouse only", () => look(false))),
         el("p", { className: "quiet" }, "The web means research papers (OpenAlex), Wikipedia, and websites (through Marginalia, or Hacker News when that is busy)."))];
   }
@@ -171,7 +189,7 @@ function researchPage(first) {
   function draw() {
     shown = s.changes;
     pageText = s.step === "empty" ? "The user is about to write a research question." : `The user's research question: ${s.question}\nThe user's own thoughts: ${s.notes.map((n) => n.text).join(" | ") || "none yet"}\nQuotes from sources:\n` + s.quotes.map((q, i) => `${i + 1}. (${s.sources[q.source].title}) ${q.quote}`).join("\n");
-    if (s.step === "empty") return root.replaceChildren(...askQuestion().flat(), say);
+    if (s.step === "empty") return root.replaceChildren(...askQuestion().flat().filter(Boolean), say);
     const left = el("div", {}, el("p", { className: "quiet" }, "Your question"), el("h1", {}, s.question),
       s.doing ? el("p", { className: "working", role: "status" }, s.doing + "…") : null, s.step === "asking" ? askBack() : null, s.step === "ready" || s.quotes.length ? evidence() : null, say);
     const at = document.activeElement?.id;
@@ -345,7 +363,7 @@ $("mic").addEventListener("click", async () => {
 window.addEventListener("beforeunload", (e) => { if (Object.values(drafts).some((d) => d.unsaved)) e.preventDefault(); });
 
 (async () => {
-  await api("/api/status").then((s) => { live = s.listening; hasMic = s.voice && !!navigator.mediaDevices; $("mic").hidden = live || !hasMic; $("model").textContent = s.model === "ready" ? `Answers come from ${s.name}, on this computer. It can be wrong.` : s.model === "missing" ? `Jarvis needs its model. Run: ollama pull ${s.name}` : "Ollama isn't running, so Jarvis can't answer yet. The rest of the screen works."; }).catch(() => {});
+  await api("/api/status").then((s) => { live = s.listening; online = s.online; hasMic = s.voice && !!navigator.mediaDevices; $("mic").hidden = live || !hasMic; $("model").textContent = s.model === "ready" ? `Answers come from ${s.name}, on this computer. It can be wrong.` : s.model === "missing" ? `Jarvis needs its model. Run: ollama pull ${s.name}` : "Ollama isn't running, so Jarvis can't answer yet. The rest of the screen works."; }).catch(() => {});
   if (!location.hash || location.hash.startsWith("#/research")) show(false); // needs nothing from Stationhouse, so don't wait for it
   try {
     const { items } = await api("/api/projects"); $("project").replaceChildren(...items.map((p) => el("option", { value: p.id }, p.title)));

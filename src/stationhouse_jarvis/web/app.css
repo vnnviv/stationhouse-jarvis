@@ -11,7 +11,7 @@ p{margin:.5rem 0;max-width:68ch}a{color:var(--rust)}
 .skip{position:absolute;left:-999px}.skip:focus{left:1rem;top:1rem;background:var(--card);padding:.5rem;z-index:2}
 header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;padding:1.1rem 2rem .4rem}
 .brand strong{font:600 1.6rem var(--serif);color:var(--green);margin-right:.6rem}.brand span{color:var(--soft)}
-select,textarea,input[type=text],input[type=url]{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem .65rem}
+select,textarea,input[type=text],input[type=url], input[type=password]{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem .65rem}
 select{max-width:19rem}textarea{width:100%;resize:vertical;display:block}
 button,.button{font:inherit;font-weight:600;border-radius:8px;padding:.5rem .95rem;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;display:inline-block}
 button:hover,.button:hover{border-color:var(--green)}button:disabled{opacity:.55;cursor:default}
