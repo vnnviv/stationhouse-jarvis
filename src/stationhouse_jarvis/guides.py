@@ -158,9 +158,9 @@ def locate(lines: list, names: tuple) -> dict | None:
 PARTS = {
     "Claim": ("the claim", "what they say they found", "What exactly is being claimed?",
               r"\b(we (find|found|show|claim)|claims?|result|finding|conclu\w+|suggests?|improve[sd]?|increase[sd]?|caus(e|es|ed))\b"),
-    "Control": ("a control", "the same test without the key part", "Ask what happened when the key part was left out.",
+    "Control": ("a control", "same test, part left out", "Ask what happened when the key part was left out.",
                 r"\bcontrols?\b|\bplacebo\b|\brandom (neurons?|features?|directions?|prompts?)\b|\bshuffled\b"),
-    "Baseline": ("a baseline", "the ordinary score to compare with", "Ask what the ordinary score is without any change.",
+    "Baseline": ("a baseline", "the ordinary score", "Ask what the ordinary score is without any change.",
                  r"\bbaselines?\b|\b(neuron|steering|feature) (is )?off\b|\bunmodified\b|\bwithout (steering|the neuron|any change)\b"),
     "Size": ("how much was tested", "how many tries or examples", "Ask how many examples were tested.",
              r"\bn\s*=\s*\d|\b\d[\d,]*\s+(\w+\s+)?(prompts|samples|examples|runs|seeds|trials|tries|sentences|questions|participants)\b"),

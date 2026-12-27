@@ -133,6 +133,7 @@ There is no window and no button. A small light at the top of the screen shows t
 | Ask something | Just say it. More words added while Jarvis is thinking change the question |
 | Move around | "Scroll down", "go to the bottom", "open Tasks", "open Stationhouse", "go back" |
 | Find something on the screen | "Where is Settings?", "show me the Tasks tab" |
+| Check a result | "Check this result", "what's missing here?" Jarvis labels the claim, control, baseline, size and limits it can see, all at once, and names what it can't see. It looks for their words, so it does not judge whether they are any good |
 | Get tasks that suit them | "Can you suggest a task for me?" Jarvis asks about interests and time once, remembers the answer in `Documents\Stationhouse\.jarvis`, and picks from the tasks that are really open. "Forget what I told you" starts again |
 | See what is open | "What's open on Stationhouse?" |
 | Be shown where to go | "Walk me through starting a task", "show me around" |
@@ -166,7 +167,7 @@ The steps and questions are fixed, so they do not depend on the language model. 
 | Knowing the task | When the browser shows a Stationhouse task, or someone says its number, Jarvis reads the full task from Stationhouse instead of relying on the text on the screen. |
 | Speaking | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open speech model (Apache-2.0), through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). It is downloaded once, about 205 MB. A Windows voice is used if it cannot run. |
 
-Sound, pictures and answers stay on the computer. The overlay, checklists, drawing on the screen, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
+Sound, pictures and answers stay on the computer. The overlay, checklists, drawing on the screen, showing words before the voice, acting on short commands early, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
 
 - Everything visible on the main screen is read when a question is asked, including private messages.
 - Anyone near the microphone can be heard. The model is told to ignore talk that is meant for someone else, but it can get this wrong. Pause Jarvis when other people have not agreed to it.
