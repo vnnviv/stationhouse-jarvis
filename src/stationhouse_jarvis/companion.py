@@ -128,6 +128,8 @@ _FOLLOW = re.compile(r"^\W*(?:jarvis\W+)?(?:(?:can|could) you |please )*(?:who|w
                      r"(?:(?P<later>\bcit(?:es|ed|ing) (?:it|this|that)\b|\bcame after\b|\b(?:newer|later|more recent) (?:papers?|work|stud(?:y|ies)|research)\b|\bfollow(?:ed)?[ -]up on (?:it|this|that)\b|\b(?:repeated|replicated|confirmed) (?:it|this|that)\b"
                      r"|\b(?:it|this|that) (?:been )?(?:repeated|replicated|confirmed)\b)"
                      r"|(?P<before>\b(?:it|this|that|paper) (?:is |was )?(?:builds?|built|based) on\b|\b(?:is|was) (?:it|this|that) (?:built|based) on\b|\bcame before\b|\bearlier (?:papers?|work|stud(?:y|ies)|research)\b|\bdoes (?:it|(?:this|that|the)(?: paper)?) cite\b|\bits references\b))", re.I)
+_COMPARE = re.compile(_POLITE + r"(?:(?:help me )?compare\b.*\b(?:two|both|them|these|those|papers?|sources?|quotes?|studies)\b.*|(?:put|show|see)\b.*\bside by side|"
+                      r"(?:how (?:do|are) (?:they|these|those|the two)(?: \w+){0,2} differ\w*|what(?:'s| is) the difference between (?:them|these|those|the two)\b.*))\W*$", re.I)
 _SETUP = re.compile(r"\b(set ?up|get|download|install|finish) (your|jarvis'?s?) (own )?(ai|a\.i\.|model|brain)\b", re.I)
 _NO = re.compile(r"^\W*(no|nope|nah|don'?t|do not|leave it|not now|discard)\b", re.I)
 _ONLY = re.compile(r"\b(only|just) stationhouse\b|\bstationhouse only\b", re.I)
@@ -1389,6 +1391,9 @@ class Companion:
             self.say("Removed your last note." if s.notes else "Your notes are empty now.", None)
             self.rest()
             return True
+        if _COMPARE.match(text):
+            self.compare(text)
+            return True
         if (m := _FOLLOW.match(text)) and len(text.split()) < 16:
             self.follow(bool(m["later"]))
             return True
@@ -1449,6 +1454,40 @@ class Companion:
                 self.say(f"{e} Say, open it, to read it yourself.", None)
                 return self.rest()
         self.say("I've read all of it. Ask me about it, for example how many models they tested, what they compared with, or what they say its limits are.", None)
+        self.rest()
+
+    def compare(self, text: str) -> None:
+        """Read out what two sources say about the same things, and leave the judging to them."""
+        s = self.session
+        named = [_NUMBERS.get(w) or int(w) for w in re.findall(r"\b(\d{1,2}|one|two|three|four|five|six)\b(?! (?:papers|sources|quotes|studies|of)\b)", text.lower())]
+        near = [s.quotes[n - 1]["source"] for n in named if 0 < n <= len(s.quotes)] if len(named) > 1 else []
+        if not near:
+            near = [s.sources.index(self._source_now())] if s.sources else []
+            near += [q["source"] for q in s.quotes] + list(range(len(s.sources)))
+        two = list(dict.fromkeys(near))[:2]
+        if len(two) < 2:
+            self.say("Those two quotes are from the same source." if len(named) > 1 else "I need two sources to compare, and there's only one here. Say, search for, and other words, to find more.", None)
+            return self.rest()
+        s.compare(*two)
+        turn, until = s.turn, time.monotonic() + 300
+        self.show("thinking", s.doing)
+        while s.step == "looking" and s.turn == turn and not self.stop.is_set() and time.monotonic() < until:
+            time.sleep(0.1)
+        got = s.compared
+        if self.stop.is_set() or s.step != "ready" or s.turn != turn or not got:
+            return self.rest()
+        if not got["rows"]:
+            self.say("I couldn't put them side by side just now. The quotes are still here.", None)
+            return self.rest()
+        first, second = (s.sources[n]["title"].rstrip(".") for n in two)
+        out = [f"The first is {first}. The second is {second}."]
+        for row in got["rows"]:
+            a, b = (f"\u201c{q}\u201d" if q else "" for q in row["quotes"])
+            if a or b:
+                out.append(f"{row['about']}. " + " ".join(f"The {n} says: {q}" if q else f"The {n} doesn't say, in the part I read." for n, q in (("first", a), ("second", b))))
+        if not any(got["rows"][-1]["quotes"]):
+            out.append("Neither one names its limits in the part I read, so that's something to watch for.")
+        self.say_all((words, None) for words in [*out, "Now it's your turn. Did they study the same thing, and which one would you trust more for your question?"])
         self.rest()
 
     def follow(self, later: bool) -> None:

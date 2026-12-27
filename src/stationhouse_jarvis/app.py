@@ -243,6 +243,8 @@ def in_session(session: research.Session, what: dict) -> dict:
         return session.add_page(str(what["url"]))
     if do == "follow":
         return session.follow(int(what["number"]), what["later"] is True)
+    if do == "compare":
+        return session.compare(int(what["one"]), int(what["two"]))
     if do == "think":
         return session.think(str(what["said"]))
     if do == "push":

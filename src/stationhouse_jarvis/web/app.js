@@ -159,6 +159,14 @@ function researchPage(first) {
     if (r.loose?.length) out.push(section("Jarvis's guesses, with no source", el("ul", {}, r.loose.map((t) => el("li", {}, t)))));
     if (s.quotes.length) out.push(section("What the sources say, word for word", el("ol", { className: "quotes" }, s.quotes.map((q, i) => { const src = s.sources[q.source]; return el("li", { id: "quote" + (i + 1), tabIndex: -1 }, el("blockquote", {}, q.quote),
       el("p", { className: "quiet" }, el("span", { className: "fit " + q.fit }, FIT[q.fit]), ` ${src.where} · ${src.title}${src.date ? " · " + src.date : ""}${src.about ? " · " + src.about : ""}`), el("div", { className: "row" }, link("Read it in the source", q.link, "button"), src.where === "Paper" && s.step === "ready" && button("Later papers that cite it", () => run({ do: "follow", number: q.source, later: true })), src.where === "Paper" && s.step === "ready" && button("Papers it builds on", () => run({ do: "follow", number: q.source, later: false })))); }))));
+    const first = s.quotes[0]?.source, second = s.quotes.find((q) => q.source !== first)?.source ?? s.sources.findIndex((_, i) => i !== first);
+    if (s.compared?.rows.length) out.push(section("Side by side, word for word", el("div", { className: "side" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, ""), s.compared.sources.map((n) => el("th", { scope: "col" }, s.sources[n].title)))),
+      el("tbody", {}, s.compared.rows.map((r) => el("tr", {}, el("th", { scope: "row" }, r.about), r.quotes.map((t) => el("td", {}, t ? `\u201c${t}\u201d` : el("span", { className: "quiet" }, "The part I read doesn't say"))))))))));
+    if (first !== undefined && second >= 0 && s.step === "ready") {
+      const pickOne = (at, label) => { const x = el("select", { "aria-label": label }, s.sources.map((src, i) => el("option", { value: i, selected: i === at }, src.title.slice(0, 70)))); return x; };
+      const one = pickOne(first, "First source"), two = pickOne(second, "Second source");
+      out.push(section(s.compared?.rows.length ? "Compare two others" : "Compare two sources", el("div", { className: "row" }, one, two, button("Put them side by side", () => one.value !== two.value ? run({ do: "compare", one: +one.value, two: +two.value }) : two.focus()))));
+    }
     const f = s.followed;
     if (f) out.push(el("div", { className: "finding", role: "status" }, el("p", {}, f.why ? `I couldn't follow \u201c${f.title}\u201d. ${f.why}` : !f.looked ? `OpenAlex lists no ${f.later ? "papers that cite" : "references for"} \u201c${f.title}\u201d that I can read.`
       : `I looked at ${f.looked} ${f.later ? "later papers that cite" : "papers cited by"} \u201c${f.title}\u201d. ${f.added ? `${f.added === 1 ? "One quote was" : f.added + " quotes were"} added, starting at number ${f.first + 1}. The short answer was written before that.` : `None of their abstracts has a sentence that answers your question. The most cited one is ${f.top}.`}`)));
