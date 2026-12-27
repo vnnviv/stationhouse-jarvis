@@ -153,6 +153,7 @@ More things to say during a session:
 - **"Has anyone tried this?"** Jarvis takes the contributor's last note, or the idea they name, and looks for earlier work that did the same. It shows the closest ones with a sentence from each. Finding none is never called proof that an idea is new.
 - **"Compare the two."** Jarvis puts two sources side by side: what they studied, what they found and what limits it. Each part is one of the source's own sentences, or a note that the part it read doesn't say. The contributor judges the difference.
 - **"Read the whole paper."** Jarvis reads all of it: arXiv's web version or PDF, or the free copy that OpenAlex knows of. Later answers use the parts that fit the question.
+- **A question in another language**, typed on the research page. Jarvis says it in English, searches and checks in English because most papers are in English, and shows the questions back, the answer and each quote in both languages. A translation whose numbers differ from the original is not shown. Notes stay in the contributor's own words. Buttons, speech and the voice are English only.
 - **"Continue my research."** Opens the last saved question with the contributor's notes, and offers to search again.
 
 1. **A question.** Typed or spoken.
