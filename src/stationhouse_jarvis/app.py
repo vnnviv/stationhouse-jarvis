@@ -6,13 +6,17 @@ local model is used only when the person asks Jarvis something. Everything is se
 from __future__ import annotations
 
 import argparse
+import atexit
 import importlib.util
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import webbrowser
@@ -57,6 +61,14 @@ class Jarvis:
     def reply(self, messages: list):
         """A short answer for speaking aloud, piece by piece."""
         return self._chat(messages, 220)
+
+    def prime(self, messages: list) -> None:
+        """Let the model read the screen while the person is still talking, so that its answer starts sooner."""
+        try:
+            for _ in self._chat(messages, 1):
+                pass
+        except (OSError, platform.StationhouseError) as e:
+            print(f"reading ahead failed: {e}", file=sys.stderr)
 
     def warm(self) -> None:
         """Load both models now, so the first question isn't the slow one."""
@@ -248,10 +260,45 @@ def serve(jarvis: Jarvis, port: int = 0) -> ThreadingHTTPServer:
     return server
 
 
+def on_graphics(port: int = 11435) -> str | None:
+    """Start a private Ollama that may use a laptop's built-in graphics chip, which Ollama leaves off by default.
+
+    The person's own Ollama and their Windows settings stay as they are, and this one closes with Jarvis.
+    """
+    url = f"http://127.0.0.1:{port}"
+
+    def up() -> bool:
+        try:
+            with urllib.request.urlopen(url + "/api/version", timeout=1):
+                return True
+        except OSError:
+            return False
+
+    program = shutil.which("ollama") or os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe")
+    if up():
+        return url
+    if not os.path.exists(program):
+        return None
+    env = {**os.environ, "OLLAMA_HOST": f"127.0.0.1:{port}", "OLLAMA_IGPU_ENABLE": "1"}
+    server = subprocess.Popen([program, "serve"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if sys.platform == "win32":  # the model runs in a child process, so end that as well
+        atexit.register(lambda: subprocess.run(["taskkill", "/PID", str(server.pid), "/T", "/F"], capture_output=True,
+                                               creationflags=subprocess.CREATE_NO_WINDOW))
+    else:
+        atexit.register(server.terminate)
+    for _ in range(40):
+        if up():
+            return url
+        time.sleep(0.5)
+    return None
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Start Jarvis for Stationhouse")
     p.add_argument("--model", default="qwen3.5:4b")
     p.add_argument("--ollama", default="http://127.0.0.1:11434")
+    p.add_argument("--graphics", action="store_true", help="run the model on a built-in graphics chip, in a private Ollama")
     p.add_argument("--port", type=int, default=8737)
     p.add_argument("--guide", action="store_true", help="open the research guide in the browser as well")
     p.add_argument("--guide-only", action="store_true", help="only the research guide: no microphone and nothing drawn on the screen")
@@ -267,6 +314,9 @@ def main() -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"The research guide is at {url}  (Ctrl+C to stop)")
     on_screen = sys.platform == "win32" and not a.guide_only
+    if a.graphics:
+        jarvis.ollama = on_graphics() or jarvis.ollama
+        print(f"The model runs through {jarvis.ollama}")
     if on_screen and not importlib.util.find_spec("faster_whisper"):
         sys.exit('Jarvis needs its speech model to hear you: uv pip install ".[voice]"')
     if a.guide or not on_screen:

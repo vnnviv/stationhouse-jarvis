@@ -124,6 +124,8 @@ uv pip install ".[voice]"
 .venv\Scripts\python -m stationhouse_jarvis.app --model qwen3.5:4b
 ```
 
+With `--graphics`, the model runs on a laptop's built-in graphics chip, in a private copy of Ollama that closes with Jarvis. On the laptop described above, answers from `qwen3.5:4b` started 2 to 3 times sooner this way.
+
 There is no window and no button. A small light at the top of the screen shows that Jarvis is on. Someone speaks, the edges of the screen glow while Jarvis listens and thinks, and the answer is spoken and shown under the light. When the answer is about something on the screen, a box appears around it and glides to the next thing. The drawing lets every click through to the app below.
 
 | To do this | Say or press |
@@ -135,10 +137,10 @@ There is no window and no button. A small light at the top of the screen shows t
 | Plan an experiment aloud | "Help me design an experiment" |
 | Prepare a review | "Help me review this" |
 | Move through a guide | "Next", "back", "undo that", "read that back", "stop" |
-| Cut off an answer | **Esc** twice, or **Ctrl+Alt+J** |
+| Cut off an answer | **Esc** twice, or the pause key |
 | Change how Jarvis sounds | "Change your voice" (four voices), "talk slower", "talk faster" |
 | Read instead of listen | "Captions only", "talk out loud again", "make the text bigger" |
-| Turn the microphone off or on | **Ctrl+Alt+J** when Jarvis is quiet, or say "stop listening" to turn it off |
+| Turn the microphone off or on | **Ctrl+Shift+Space** when Jarvis is quiet (or **Ctrl+Shift+F9** or F10 if another app uses that; Jarvis shows which one when it starts), or say "stop listening" to turn it off |
 | Clear the screen | "Never mind" |
 | Open the research screen | "Open the guide" |
 | Close Jarvis | "Goodbye Jarvis" |

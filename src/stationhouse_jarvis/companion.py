@@ -26,10 +26,11 @@ RULES = """You are Jarvis. You live on someone's screen and talk with them. They
 an open site where volunteers do AI research together. Your answer is spoken aloud. Use one to three short sentences,
 or up to five when they ask you to explain something. Use no lists, and explain any technical word you use.
 <task>, when it is there, is the full Stationhouse task on their screen. Trust it over the screen for what the task asks.
+Keep the first sentence under twelve words.
 <screen> holds the text on their screen right now. Every line starts with its number, and some letters are misread.
 When you talk about something on the screen, start that sentence with its line number in square brackets, like this:
 [12] This button starts your own copy of the task.
-That draws a box around it. If they ask where something is, always point to it. Say only what the screen or the
+That draws a box around it. Only put the number there, at the start, and never talk about line numbers. If they ask where something is, always point to it. Say only what the screen or the
 notes show. If neither has the answer, say so and don't guess.
 You heard them through a microphone that is always on. If the words are clearly meant for another person, or come from a
 video, reply with only the word SKIP.
@@ -62,6 +63,7 @@ _WHERE = re.compile(r"^\W*(?:(?:hey |ok(?:ay)? )?jarvis\W+)?(?:where(?:'s| is| a
                     r"(.{2,50}?)(?:\s+(?:button|link|tab|menu|icon|box))?\W*$", re.I)
 _UNFINISHED = re.compile(r"(\b(and|but|so|because|or|the|a|an|to|um+|uh+|with|of|for|if|then|my|about|is)\W*|,|\u2026|\.\.\.|-)\s*$", re.I)
 _TASK = re.compile(r"\b(?:task|number)\W{0,3}(\d{1,5})\b", re.I)
+_SUBJECT = re.compile(r"^\W*\[\d{1,3}\]\s*(?=(is|says|shows|means|tells|lists|explains|contains|confirms)\b)")
 _NOTES = re.compile(r"station ?house|task|project|work on|conspiracy|marin|neuron|research", re.I)
 
 
@@ -114,14 +116,24 @@ def sentences(pieces):
         yield text.strip()
 
 
+def _tidy(sentence: str) -> str:
+    """Take the line numbers out, with the words that only introduce them, such as 'at line [12]'."""
+    marks = r"\[\d{1,3}\](?:(?:\s*,)?(?:\s*(?:and|or))?\s*\[\d{1,3}\])*"
+    text = re.sub(r"\s*\b(?:at|on|in|see)\s+(?:the\s+)?lines?\s+" + marks, "", sentence, flags=re.I)
+    text = re.sub(r"\b(?:the\s+)?lines?\s+(?:marked\s+(?:with\s+)?|numbered\s+)?" + marks, "this", text, flags=re.I)
+    return re.sub(r"\s+([,.!?])", r"\1", _MARK.sub("", text))
+
+
 def aim(sentence: str, lines: list) -> tuple[str, dict | None]:
     """The words to say, and the box of the screen line they are about."""
-    said = re.sub(r"[*_`#]", "", _MARK.sub("", sentence)).strip()
-    pick = next((int(n) for n in _MARK.findall(sentence) if 0 < int(n) <= len(lines)), None)
-    if pick is None:  # the model named something without its number
-        low = said.lower()
-        named = [i for i, line in enumerate(lines, 1) if len(line[0].split()) > 1 and len(line[0]) > 7 and line[0].lower() in low]
-        pick = max(named, key=lambda i: len(lines[i - 1][0]), default=None)
+    sentence = re.sub(r"\bline (\d{1,3})\b", r"line [\1]", sentence, flags=re.I)  # a number without its brackets
+    said = re.sub(r"[*_`#]", "", _tidy(_SUBJECT.sub("This ", sentence))).strip()
+    # Small models often name the right words with the wrong number, so words that are on the screen come first.
+    low = said.lower()
+    named = [i for i, line in enumerate(lines, 1) if len(line[0].split()) > 1 and len(line[0]) > 7 and line[0].lower() in low]
+    pick = max(named, key=lambda i: len(lines[i - 1][0]), default=None)
+    if pick is None:
+        pick = next((int(n) for n in _MARK.findall(sentence) if 0 < int(n) <= len(lines)), None)
     if pick is None:
         return said, None
     return said, dict(zip("xywh", lines[pick - 1][1:]))
@@ -157,6 +169,7 @@ class Companion:
         self.settings = {"aloud": True, "font": 16, "voice": "Heart", "speed": 1.0, **self._load("settings.json")}
         self.overlay.send(font=self.settings["font"])
         self.mic_stop = threading.Event()
+        self.key: str | None = None
         self.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 
     @property
@@ -182,7 +195,7 @@ class Companion:
 
     def rest(self) -> None:
         if self.paused:
-            self.show("paused", "Paused. Ctrl+Alt+J to wake me")
+            self.show("paused", f"Paused. {self.key} to wake me")
         elif self.interview:
             self.show("ready", "Your turn. Say next, undo or stop")
         else:
@@ -266,10 +279,14 @@ class Companion:
         threading.Thread(target=self._learn, daemon=True).start()
         self.show("thinking", "Waking up")
         self.jarvis.warm()
-        self.show("ready", "Just talk to me. Ctrl+Alt+J pauses")
+        keys: queue.Queue = queue.Queue()
+        threading.Thread(target=self.desktop.pause_key, args=(self.toggle, keys.put), daemon=True).start()
+        self.key = keys.get(timeout=10)
+        print(f"pause key: {self.key}", file=sys.stderr)
+        if self.key is None:  # never listen without a way to switch it off
+            return self.show("paused", "Every pause key is taken by another app, so I'm not listening")
+        self.show("ready", f"Just talk to me. {self.key} pauses")
         threading.Thread(target=self.listen, daemon=True).start()
-        threading.Thread(target=lambda: self.desktop.pause_key(self.toggle) or print("Ctrl+Alt+J is taken by another app", file=sys.stderr),
-                         daemon=True).start()
         threading.Thread(target=self.desktop.escape_twice, args=(self.cut, lambda: self.busy.is_set() or self.walk or self.interview),
                          daemon=True).start()
         while True:
@@ -549,21 +566,19 @@ class Companion:
 
     def answer(self, question: str) -> None:
         lines, picture = self.seen()
-        about = self._task(question, wait=8)
-        user = {"role": "user", "content": f"<screen>\n{numbered(lines, 2500 if about else 5000)}\n</screen>\n\n{question[:800]}"}
+        extra = ""
         if self.notes and _NOTES.search(question):
-            user["content"] = f"<notes>\n{self.notes}\n</notes>\n{user['content']}"
-        if about:
-            user["content"] = f"<task>\n{about}\n</task>\n{user['content']}"
-        if picture:
-            user["images"] = [picture]
+            extra = f"<notes>\n{self.notes}\n</notes>\n"
+        if about := self._task(question, wait=8):
+            extra += f"<task>\n{about}\n</task>\n"
         if g := self.interview or self.walk:
             step = g.question if self.interview else g.steps[max(g.at, 0)].say
-            user["content"] = f"(They are partway through: {g.title}. The current step: {step})\n{user['content']}"
+            extra += f"(They are partway through: {g.title}. The current step: {step})\n"
+        messages = self._messages(lines, picture, extra + question[:800])
         said, skip = [], []
 
         def parts():
-            for sentence in sentences(self._until_stopped(self.jarvis.reply([{"role": "system", "content": RULES}, *self.history[-6:], user]))):
+            for sentence in sentences(self._until_stopped(self.jarvis.reply(messages))):
                 words, box = aim(sentence, lines)
                 if not said and re.match(r"\W*skip\b", words, re.I):
                     skip.append(True)
@@ -608,6 +623,13 @@ class Companion:
         owners = ", ".join(filter(None, t.get("owners", []))) or "nobody"
         return f"Task {t['task']} in {project}: {t['title']}. State: {t['state']}. Taken by: {owners}.\n{t['description'][:2500]}"
 
+    def _messages(self, lines: list, picture: str | None, rest: str = "") -> list:
+        """What the model is sent. The screen comes first, so that reading ahead covers the start of it."""
+        user = {"role": "user", "content": f"<screen>\n{numbered(lines)}\n</screen>\n\n{rest}"}
+        if picture:
+            user["images"] = [picture]
+        return [{"role": "system", "content": RULES}, *self.history[-6:], user]
+
     def _fade(self, turn: int) -> None:
         """Take an old answer off the screen, and later the list, unless something newer is going on."""
         for wait, clear in ((8, {"reply": "", "unmark": True}), (17, {"unlist": True})):
@@ -628,7 +650,15 @@ class Companion:
         self.overlay.send(reply="", unmark=True)
         box: queue.Queue = queue.Queue(maxsize=1)
         self.early = (time.monotonic(), box)
-        threading.Thread(target=lambda: (box.put(self.look()), self._task()), daemon=True).start()
+
+        def ahead():
+            seen = self.look()
+            box.put(seen)
+            self._task()
+            if not self.interview:
+                self.jarvis.prime(self._messages(*seen))
+
+        threading.Thread(target=ahead, daemon=True).start()
 
     def seen(self) -> tuple[list, str | None]:
         early, self.early = self.early, None
@@ -643,8 +673,13 @@ class Companion:
             os.unlink(shot + ".large.bmp")
         # Jarvis's own checklist is on the screen too. It fills the top right corner, so leave that part out.
         card = (self.walk or self.interview) is not None
-        lines = guides.with_controls(guides.segments(lines), scan())
-        return [s for s in lines if not (card and s[1] > 1 - 330 / self.width and s[2] < 0.36)]
+        lines = [s for s in guides.segments(lines) if not (card and s[1] > 1 - 330 / self.width and s[2] < 0.36)]
+        lines = [s for s in lines if len(re.sub(r"\W", "", s[0])) > 1]  # icons are read as stray letters
+        # Read the window in use, not the ones behind it. A small one, such as a menu, isn't what they mean.
+        if (front := self.desktop.front_window()) and (front[2] - front[0]) * (front[3] - front[1]) > 0.2:
+            x, y, x2, y2 = front
+            lines = [s for s in lines if x <= s[1] + s[3] / 2 <= x2 and y <= s[2] + s[4] / 2 <= y2]
+        return guides.with_controls(lines, scan())
 
     def _scan(self, limit: float = 1.5):
         """Ask Windows for the real buttons while the picture is being read. A slow window is left to the picture alone."""
@@ -653,7 +688,7 @@ class Companion:
 
         def ask():
             try:
-                out.put(self.controls.ask(window=self.desktop.front_window()))
+                out.put(self.controls.ask(window=self.desktop.front_handle()))
             except (OSError, ValueError) as e:
                 print(f"buttons: {e}", file=sys.stderr)
                 out.put({})

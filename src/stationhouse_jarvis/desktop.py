@@ -113,11 +113,32 @@ def screen_width() -> float:
         user.SetThreadDpiAwarenessContext(before)
 
 
-def front_window() -> int:
+def front_handle() -> int:
     """The window the person is using."""
+    from ctypes import wintypes
+
     get = ctypes.WinDLL("user32").GetForegroundWindow
     get.argtypes, get.restype = [], wintypes.HWND
     return get() or 0
+
+
+def front_window() -> tuple | None:
+    """Where the window in use is, as shares of the main screen (left, top, right, bottom)."""
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    user.SetThreadDpiAwarenessContext.argtypes, user.SetThreadDpiAwarenessContext.restype = [ctypes.c_void_p], ctypes.c_void_p
+    user.GetForegroundWindow.restype = wintypes.HWND
+    user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    before = user.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    try:
+        r, w, h = wintypes.RECT(), user.GetSystemMetrics(0), user.GetSystemMetrics(1)
+        hwnd = user.GetForegroundWindow()
+        if not hwnd or not user.GetWindowRect(hwnd, ctypes.byref(r)):
+            return None
+        return r.left / w, r.top / h, r.right / w, r.bottom / h
+    finally:
+        user.SetThreadDpiAwarenessContext(before)
 
 
 def photograph(path: str) -> None:
@@ -236,18 +257,21 @@ def app_name(key: str) -> str:
     return "Python" if re.match(r"pythonw?\d*$", name, re.I) else name[:1].upper() + name[1:]
 
 
-def pause_key(pressed) -> bool:
-    """Call `pressed` whenever Ctrl+Alt+J is typed in any app. Blocks; False if another app has that key."""
+def pause_key(pressed, chosen) -> None:
+    """Call `pressed` whenever the pause key is typed in any app. `chosen` first gets its name, or None if none is free. Blocks."""
     from ctypes import wintypes
 
     user = ctypes.WinDLL("user32")
-    if not user.RegisterHotKey(None, 1, 0x0001 | 0x0002 | 0x4000, ord("J")):
-        return False
+    # Not Ctrl+Alt: voice typing apps such as Wispr Flow can catch Alt before Windows sees it.
+    codes = {"Space": 0x20, "F9": 0x78, "F10": 0x79}
+    key = next((k for k, code in codes.items() if user.RegisterHotKey(None, 1, 0x0002 | 0x0004 | 0x4000, code)), None)
+    chosen(key and f"Ctrl+Shift+{key}")
+    if key is None:
+        return
     message = wintypes.MSG()
     while user.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
         if message.message == 0x0312:
             pressed()
-    return True
 
 
 def escape_twice(pressed, wanted) -> None:
