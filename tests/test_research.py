@@ -571,7 +571,7 @@ class Reader(Brain):
     FINDS = {"tested": "We steer|We tried", "found": "40 of 100|did not change", "limit": "12 prompts only", "own": "Random"}
 
     def choose(self, messages, form, limit=80):
-        if "tested" not in form["properties"]:
+        if not {"tested", "own"} & set(form["properties"]):
             return super().choose(messages, form, limit)
         self.sent.append(messages)
         lines = messages[-1]["content"].split("</source>")[0].splitlines()
@@ -589,7 +589,7 @@ def test_the_table_holds_the_sources_own_sentences_and_opens_in_a_spreadsheet(se
     for r in out["table"]["rows"]:
         for k in ("tested", "found", "limit", "own"):
             assert r[k] in texts[session.sources[r["source"]]["title"]]
-    assert "<own>random neurons</own>" in session.jarvis.sent[-1][-1]["content"]
+    assert "<column>random neurons</column>" in session.jarvis.sent[-1][-1]["content"]
     session.save()
     raw = next(session.folder.glob("*.csv")).read_bytes()
     sheet = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
