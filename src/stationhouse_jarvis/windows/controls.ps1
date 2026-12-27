@@ -37,6 +37,14 @@ function Test-Site($root) {
     }
     $false
 }
+function Get-Page($window) {
+    # The address of a Stationhouse page, and nothing about any other page.
+    $bar = New-Object Windows.Automation.AndCondition ([Windows.Automation.Condition[]]@((New-Object Windows.Automation.PropertyCondition $A::NameProperty, 'Address and search bar'), (New-Object Windows.Automation.PropertyCondition $A::ControlTypeProperty, $T::Edit)))
+    $e = $A::FromHandle([IntPtr][long]$window).FindFirst([Windows.Automation.TreeScope]::Descendants, $bar)
+    $address = if ($e) { $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } else { '' }
+    if ($address -notmatch '^(https?://)?(www\.)?stationhouse\.ai(/|$)') { $address = '' }
+    @{ address = "$address" }
+}
 function Open-Named($window, $name) {
     $root = $A::FromHandle([IntPtr][long]$window)
     if ($name -match $never -or -not (Test-Site $root)) { return @{ ok = $false } }
@@ -88,6 +96,6 @@ $reader = New-Object IO.StreamReader $link.GetStream(), $utf8
 $writer = New-Object IO.StreamWriter $link.GetStream(), $utf8; $writer.AutoFlush = $true
 $writer.WriteLine($env:JARVIS_KEY); $writer.WriteLine('ready')
 while ($null -ne ($line = $reader.ReadLine())) {
-    try { $m = $line | ConvertFrom-Json; $answer = switch ($m.do) { 'open' { Open-Named $m.window $m.name } 'back' { Go-Back $m.window } 'scroll' { Move-Page $m.window $m.to } default { Get-Controls $m.window } } } catch { $answer = @{ error = "$_" } }
+    try { $m = $line | ConvertFrom-Json; $answer = switch ($m.do) { 'open' { Open-Named $m.window $m.name } 'back' { Go-Back $m.window } 'scroll' { Move-Page $m.window $m.to } 'page' { Get-Page $m.window } default { Get-Controls $m.window } } } catch { $answer = @{ error = "$_" } }
     $writer.WriteLine((ConvertTo-Json -Compress -Depth 4 -InputObject $answer))
 }

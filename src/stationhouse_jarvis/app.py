@@ -58,23 +58,33 @@ class Jarvis:
             model = "missing" if self.model not in names else "ready" if self._short() is None else "short"
         except (OSError, ValueError):
             model = "off"
+        if self.online.talking:  # nothing on this computer is needed to answer
+            model = "ready"
         return {"model": model, "name": self.model, "voice": bool(importlib.util.find_spec("faster_whisper")), "listening": self.listening, "online": self.online.state()}
 
     def ask(self, question: str, page: str):
         """Yield the answer piece by piece."""
-        yield from self._chat([{"role": "system", "content": f"{SYSTEM}\n\n<page>\n{page[:6000]}\n</page>"},
-                               {"role": "user", "content": question[:1500]}], 300)
+        yield from self._say([{"role": "system", "content": f"{SYSTEM}\n\n<page>\n{page[:6000]}\n</page>"},
+                              {"role": "user", "content": question[:1500]}], 300)
 
     def reply(self, messages: list):
         """A short answer for speaking aloud, piece by piece."""
-        return self._chat(messages, 220)
+        return self._say(messages, 220)
+
+    def _say(self, messages: list, limit: int):
+        """Words for a person: from the online model only when they chose that for talking too."""
+        return self.online.reply(messages, limit) if self.online.talking else self._chat(messages, limit)
 
     def choose(self, messages: list, form: dict, limit: int = 80) -> dict:
         """An answer that has to fit `form`, a JSON schema, so that the model can only pick from what exists."""
+        if self.online.talking:
+            return self.online.choose(messages, form, limit)
         return json.loads("".join(self._chat(messages, limit, form)))
 
     def prime(self, messages: list) -> None:
         """Let the model read the screen while the person is still talking, so that its answer starts sooner."""
+        if self.online.talking:  # it would cost a request each time someone makes a sound
+            return
         try:
             for _ in self._chat(messages, 1):
                 pass
@@ -143,11 +153,12 @@ class Jarvis:
         req = urllib.request.Request(self.ollama + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
         try:
             answer = urllib.request.urlopen(req, timeout=600)
-        except urllib.error.HTTPError:
-            raise
+        except urllib.error.HTTPError as e:
+            raise platform.ModelProblem(f"The model {self.model} isn't installed on this computer yet. The first page of the guide says how to get it." if e.code == 404 else
+                                        f"The model on this computer had a problem (error {e.code}). Try again in a moment.") from None
         except OSError:
             if not self.graphics or not on_graphics():  # it can be closed by Windows when memory runs out
-                raise
+                raise platform.ModelProblem("The model on this computer isn't running. Start Ollama, or close me and start me again.") from None
             print("the model had stopped, so it was started again", file=sys.stderr)
             answer = urllib.request.urlopen(req, timeout=600)
         with answer as r:
@@ -282,7 +293,7 @@ def handler(jarvis: Jarvis, port: int):
             if self.path == "/api/session":
                 return self._reply(lambda: in_session(jarvis.research, json.loads(body)))
             if self.path == "/api/online":
-                return self._reply(lambda: (lambda d: jarvis.online.turn(d["on"] is True, str(d.get("key") or ""), d.get("forget") is True))(json.loads(body)))
+                return self._reply(lambda: (lambda d: jarvis.online.turn(d["on"] is True, str(d.get("key") or ""), d.get("forget") is True, d.get("talk")))(json.loads(body)))
             if self.path == "/api/transcribe":
                 try:
                     return self._json({"text": jarvis.transcribe(body)})

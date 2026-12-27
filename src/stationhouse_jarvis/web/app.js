@@ -110,7 +110,11 @@ function researchPage(first) {
     const turn = async (b, body) => { b.disabled = true; again.textContent = ""; try { online = await api("/api/online", JSON.stringify(body)); s = await session(); draw(); } catch (e) { again.textContent = e.message; b.disabled = false; } };
     if (o.on) {
       const off = button("Turn it off", () => turn(off, { on: false })), forget = button("Turn it off and delete my key", () => turn(forget, { on: false, forget: true }));
-      box.append(el("h2", {}, `Thinking online, with ${o.service}`), el("p", {}, `Your question, your answers, your thoughts and the quotes go to ${o.service}, where the open model ${o.model} reads them. Your voice and your screen stay on this computer.`), el("div", { className: "row" }, off, forget));
+      const talk = el("input", { type: "checkbox", id: "talk", checked: o.talk }); talk.addEventListener("change", () => turn(talk, { on: true, talk: talk.checked }));
+      box.append(el("h2", {}, `Thinking online, with ${o.service}`),
+        el("p", {}, `Your question, your answers, your thoughts and the quotes go to ${o.service}, where the open model ${o.model} reads them. ${o.talk ? "What you ask aloud goes there too, with the words on your screen at that moment. Sound and pictures stay on this computer." : "Your voice and your screen stay on this computer."}`),
+        el("label", { className: "choice", htmlFor: "talk" }, talk, el("span", {}, "Also use it when I talk to Jarvis", el("small", { className: "quiet" }, "Each question then sends the words on your screen. Leave this off when private things are open."))),
+        el("div", { className: "row" }, off, forget));
     } else {
       const key = el("input", { type: "password", autocomplete: "off", "aria-label": `Your ${o.service} key`, placeholder: "Paste your key" });
       const on = button("Turn it on", () => { if (o.has_key || key.value.trim()) turn(on, { on: true, key: key.value }); else key.focus(); });
@@ -363,7 +367,7 @@ $("mic").addEventListener("click", async () => {
 window.addEventListener("beforeunload", (e) => { if (Object.values(drafts).some((d) => d.unsaved)) e.preventDefault(); });
 
 (async () => {
-  await api("/api/status").then((s) => { live = s.listening; online = s.online; hasMic = s.voice && !!navigator.mediaDevices; $("mic").hidden = live || !hasMic; $("model").textContent = s.model === "ready" ? `Answers come from ${s.name}, on this computer. It can be wrong.` : s.model === "short" ? "This computer is short of memory for Jarvis's model, so I can't answer here yet. Close something big, or use the online model for research." : s.model === "missing" ? `Jarvis needs its model. Run: ollama pull ${s.name}` : "Ollama isn't running, so Jarvis can't answer yet. The rest of the screen works."; }).catch(() => {});
+  await api("/api/status").then((s) => { live = s.listening; online = s.online; hasMic = s.voice && !!navigator.mediaDevices; $("mic").hidden = live || !hasMic; $("model").textContent = s.online?.talk ? `Answers come from ${s.online.service}, online, because you turned that on. They can be wrong.` : s.model === "ready" ? `Answers come from ${s.name}, on this computer. It can be wrong.` : s.model === "short" ? "This computer is short of memory for Jarvis's model, so I can't answer here yet. Close something big, or use the online model for research." : s.model === "missing" ? `Jarvis needs its model. Run: ollama pull ${s.name}` : "Ollama isn't running, so Jarvis can't answer yet. The rest of the screen works."; }).catch(() => {});
   if (!location.hash || location.hash.startsWith("#/research")) show(false); // needs nothing from Stationhouse, so don't wait for it
   try {
     const { items } = await api("/api/projects"); $("project").replaceChildren(...items.map((p) => el("option", { value: p.id }, p.title)));

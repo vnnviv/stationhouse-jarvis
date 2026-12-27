@@ -145,6 +145,11 @@ def shortlist(question: str, found: list) -> tuple[list, list]:
     return [s for s, _ in kept], [(n, line) for _, n, line in sorted(lines)]  # the best source gives more sentences, and the others still get a turn
 
 
+def is_answer(line: str, helps: str) -> bool:
+    """Whether a judged sentence counts as an answer. Saying what was done, with no result, never does."""
+    return helps == "answers" and not (_METHOD.search(line) and not _FOUND.search(line))
+
+
 def following(text: str, quote: str) -> str:
     """The sentence after a quote, when it limits what the quote says."""
     every = sentences(text)
@@ -408,7 +413,7 @@ class Session:
             for (n, line), (helps, fit) in zip(lines, judged):
                 if helps == "other":
                     continue
-                direct = helps == "answers" and not strange and not (_METHOD.search(line) and not _FOUND.search(line))  # saying what was done is no answer, and a line can't answer a question about something it never names
+                direct = is_answer(line, helps) and not strange  # a line can't answer a question about something it never names
                 quotes.append({"source": n, "quote": line, "direct": direct, "fit": fit, "link": link(sources[n]["url"], line)})
             direct = [q for q in quotes if q["direct"]]
             direct = direct[:4]

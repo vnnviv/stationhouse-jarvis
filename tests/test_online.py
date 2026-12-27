@@ -95,3 +95,24 @@ def test_a_strong_model_judges_all_sentences_in_one_go(monkeypatch, tmp_path):
     s.start(QUESTION)
     out = s.look(True, wait=True)
     assert len(s.jarvis.sent) == 3 and ["40 of 100" in q["quote"] for q in out["quotes"]] == [True] and out["thinks"] == "Groq"
+
+
+def test_talking_goes_online_only_as_a_second_choice(service, monkeypatch):
+    sent, _ = service
+    monkeypatch.setattr(online, "TALK", "small")
+    j = app.Jarvis("m", "http://127.0.0.1:9")
+    monkeypatch.setattr(j, "_chat", lambda *a, **k: iter(["here"]))
+    j.online.turn(True, "k")
+    assert not j.online.talking and list(j.reply([])) == ["here"] and len(sent) == 1
+    assert j.online.turn(True, talk=True)["talk"] and online.Online().talking
+    stream = b'data: {"choices": [{"delta": {"role": "assistant"}}]}\n\ndata: {"choices": [{"delta": {"content": "Hello"}}]}\ndata: {"choices": []}\ndata: [DONE]\n'
+    monkeypatch.setattr(online.urllib.request, "urlopen", lambda req, timeout=0: sent.append(json.loads(req.data)) or io.BytesIO(stream))
+    assert "".join(j.reply([{"role": "user", "content": "Look", "images": ["secret"]}])) == "Hello"
+    assert sent[-1]["model"] == "small" and "secret" not in json.dumps(sent[-1]) and "picture on the screen" in sent[-1]["messages"][0]["content"]
+    before = len(sent)
+    j.prime([{"role": "user", "content": "x"}])
+    assert len(sent) == before
+    assert not j.online.turn(False)["talk"]
+    monkeypatch.setattr(online.urllib.request, "urlopen", lambda req, timeout=0: io.BytesIO(b"{}"))
+    j.online.on = True
+    assert not j.online.talking  # turning it off forgot that choice

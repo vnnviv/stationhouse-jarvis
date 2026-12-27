@@ -71,6 +71,15 @@ def passages(text: str, size: int = 700) -> list:
     return out
 
 
+def closest(words: str, texts: list, least: int = 2) -> list:
+    """Which texts share the most telling words with these, best first. A word that most of them use tells nothing."""
+    bags = [set(_words(t)) for t in texts]
+    seen = Counter(w for bag in bags for w in bag)
+    want = {w for w in _words(words) if len(texts) < 4 or seen[w] <= len(texts) / 2}
+    scored = [(sum(math.log(1 + len(texts) / seen[w]) for w in want & bag), -i) for i, bag in enumerate(bags) if len(want & bag) >= least]
+    return [-i for _, i in sorted(scored, reverse=True)]
+
+
 class Library:
     def __init__(self):
         self.pages: list = []  # (project title, what it is, text, its words)

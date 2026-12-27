@@ -126,6 +126,35 @@ def front_handle() -> int:
     return get() or 0
 
 
+BROWSERS = {"msedge", "chrome", "brave", "vivaldi", "opera", "firefox", "chromium"}
+
+
+def front_page() -> tuple | None:
+    """The window in use and its title, when it is a web browser. The title only tells when another page opens."""
+    from ctypes import wintypes
+
+    user, kernel = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.argtypes, kernel.OpenProcess.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    if not (window := front_handle()):
+        return None
+    pid, size, path, title = wintypes.DWORD(), wintypes.DWORD(500), ctypes.create_unicode_buffer(500), ctypes.create_unicode_buffer(300)
+    user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+    if not (process := kernel.OpenProcess(0x1000, False, pid.value)):  # only its name is asked for
+        return None
+    try:
+        known = kernel.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+    finally:
+        kernel.CloseHandle(process)
+    if not known or path.value.rsplit("\\", 1)[-1].lower().removesuffix(".exe") not in BROWSERS:
+        return None
+    user.GetWindowTextW(window, title, 300)
+    return window, title.value
+
+
 def front_window() -> tuple | None:
     """Where the window in use is, as shares of the main screen (left, top, right, bottom)."""
     from ctypes import wintypes

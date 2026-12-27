@@ -74,3 +74,23 @@ def test_a_model_that_always_calls_one_tool_scores_badly(fake_model):
     by = {k: sum(r["ok"] for r in rows if r["kind"] == k) for k in ("tool", "no_tool")}
     assert by == {"tool": 1, "no_tool": 0}
     assert "| stub | tool | 1/10 |" in bench.summary(rows)
+
+
+def test_the_evidence_test_counts_both_kinds_of_mistake(monkeypatch):
+    from stationhouse_jarvis import app
+
+    asked = []
+
+    def choose(self, messages, form, limit=80):
+        asked.append(messages[-1]["content"])
+        return {"helps": "answers", "fit": "supports"}
+    monkeypatch.setattr(app.Jarvis, "choose", choose)
+    rows = bench.run_evidence("http://127.0.0.1:9/v1", "yes to all")
+    good = [r for r in rows if r["answers"]]
+    assert all(r["ok"] for r in good) and not all(r["ok"] for r in rows if not r["answers"]) and len(asked) == len(rows)
+    assert f"| yes to all | held | {sum(r['split'] == 'held' for r in good)}/" in bench.evidence_summary(rows)
+
+
+def test_the_evidence_sentences_have_both_labels_for_every_question():
+    for case in json.loads(bench.files("stationhouse_jarvis").joinpath("evidence_cases.json").read_text(encoding="utf-8")):
+        assert {s["answers"] for s in case["sentences"]} == {True, False} and case["split"] in ("tune", "held")

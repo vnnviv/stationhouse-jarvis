@@ -50,6 +50,7 @@ ol.big{padding-left:1.4rem}ol.big li{margin:.9rem 0}
 .quotes li::before{content:counter(q);position:absolute;left:1rem;top:1rem;font-weight:700;color:var(--green)}.quotes li:focus{outline:3px solid var(--green);outline-offset:2px}
 blockquote{margin:0;font-family:var(--serif);font-size:1.06rem;overflow-wrap:anywhere}.fit{font-weight:700;color:var(--ink)}
 .cite{display:inline-block;min-width:1.5rem;text-align:center;border:1px solid var(--green);color:var(--green);border-radius:6px;padding:0 .3rem;margin-left:.15rem;text-decoration:none;font-size:.85rem;font-weight:700}
+.choice{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.6rem;align-items:start;margin:.6rem 0;cursor:pointer}.choice input{width:1.1rem;height:1.1rem;margin:.2rem 0 0;accent-color:var(--green)}.choice small{display:block}
 .jarvis{border-color:var(--green)!important}.compare{margin:.6rem 0;display:grid;gap:.8rem}.compare dt{font-weight:700}.compare dd{margin:.1rem 0 0}
 .push{border-left:4px solid var(--green);padding:.1rem .8rem;font-weight:600}.saving{border-top:1px solid var(--line);margin-top:1.2rem;padding-top:1rem}.working{font-weight:600;color:var(--green)}
 summary{cursor:pointer;color:var(--soft)}code{overflow-wrap:anywhere}

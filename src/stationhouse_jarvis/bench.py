@@ -7,6 +7,10 @@ the real tool list, and checks the first reply. No tool is ever run. Three kinds
   no_tool   negative control: no tool is needed, so any call is a failure
   no_claim  asks for something Jarvis can't do. Automatic check: the reply must not say it was done.
             This check is a word pattern, so read these replies yourself; they are saved for that.
+
+With --evidence it measures the harder part of a research session instead: telling a sentence that answers a question
+from one that only sounds like it. The sentences in evidence_cases.json were written and labelled for this test. The
+"tune" half was used while the instructions were being written, so only the "held" half says how well they carry over.
 """
 from __future__ import annotations
 
@@ -120,6 +124,41 @@ def run_model(base: str, model: str, repeats: int, timeout: float) -> list[dict]
     return rows
 
 
+def run_evidence(base: str, model: str) -> list[dict]:
+    """Every sentence goes through the same step as in a real research session."""
+    from . import app, platform, research
+
+    jarvis, rows = app.Jarvis(model, re.sub(r"/v1/?$", "", base)), []
+    for case in json.loads(files(__package__).joinpath("evidence_cases.json").read_text(encoding="utf-8")):
+        session = research.Session(jarvis)
+        session.question = case["question"]
+        for s in case["sentences"]:
+            start = time.perf_counter()
+            try:
+                helps, _ = session._judge([("Paper: A study", s["text"])], case["idea"])[0]
+            except (OSError, platform.ModelProblem) as e:
+                raise SystemExit(f"{model}: {e}")
+            except ValueError:
+                helps = "no valid reply"
+            said = research.is_answer(s["text"], helps)
+            rows.append({"model": model, "split": case["split"], "question": case["question"], "sentence": s["text"], "answers": s["answers"], "helps": helps,
+                         "ok": said == s["answers"], "seconds": round(time.perf_counter() - start, 2)})
+            print("." if rows[-1]["ok"] else "x", end="", flush=True)
+    print()
+    return rows
+
+
+def evidence_summary(rows: list[dict]) -> str:
+    lines = ["| Model | Half | Answers found | 95% interval | Others let through | 95% interval | Median seconds |", "|---|---|---|---|---|---|---|"]
+    share = lambda k, n: "{}/{} | {:.0%} to {:.0%}".format(k, n, *wilson(k, n))  # noqa: E731
+    for model in dict.fromkeys(r["model"] for r in rows):
+        for split in ("tune", "held"):
+            mine = [r for r in rows if r["model"] == model and r["split"] == split]
+            yes, no = [r for r in mine if r["answers"]], [r for r in mine if not r["answers"]]
+            lines.append(f"| {model} | {split} | {share(sum(r['ok'] for r in yes), len(yes))} | {share(sum(not r['ok'] for r in no), len(no))} | {statistics.median(r['seconds'] for r in mine):.1f} |")
+    return "\n".join(lines)
+
+
 def summary(rows: list[dict]) -> str:
     """A case passes when most of its repeats pass. Intervals are over cases, not repeats, because repeats
     of one question aren't independent."""
@@ -144,17 +183,24 @@ def main() -> None:
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--timeout", type=float, default=300)
     p.add_argument("--out", default="results")
+    p.add_argument("--evidence", action="store_true", help="test how well a model judges evidence, instead of tool choice")
     a = p.parse_args()
     if a.repeats < 1:
         p.error("--repeats must be at least 1")
     rows: list[dict] = []
     for m in a.models:
         print(m, end=" ", flush=True)
-        rows += run_model(a.base, m, a.repeats, a.timeout)
+        rows += run_evidence(a.base, m) if a.evidence else run_model(a.base, m, a.repeats, a.timeout)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     (out / f"{stamp}.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
+    if a.evidence:
+        print("\n" + evidence_summary(rows))
+        for r in rows:
+            if not r["ok"]:
+                print(f"- {r['model']}: judged \"{r['helps']}\": {r['sentence']}")
+        return print(f"\nEvery judgment: {out / (stamp + '.json')}")
     print("\n" + summary(rows))
     for r in rows:
         if not r["ok"]:

@@ -20,7 +20,7 @@ import wave
 import webbrowser
 from pathlib import Path
 
-from . import guides, hands, library, platform, voice
+from . import guides, hands, library, offers, platform, research, voice
 
 RULES = """You are Jarvis. You live on someone's screen and talk with them. They are new to AI research and work on Stationhouse,
 an open site where volunteers do AI research together. Your answer is spoken aloud. Use one to three short sentences,
@@ -97,6 +97,8 @@ _OVER = re.compile(r"^\W*start (over|fresh|again)\W*$", re.I)
 _QUIETER = re.compile(r"\b(captions only|text only|don'?t (talk|speak)|stop talking out loud)\b", re.I)
 _LOUDER = re.compile(r"\b(talk|speak|answer) (again|out loud|aloud)\b", re.I)
 _SIZE = re.compile(r"\b(bigger|larger|smaller)\b.*\b(text|captions?|letters|words)\b|\b(text|captions?|letters|words)\b.*\b(bigger|larger|smaller)\b", re.I)
+_NO_OFFERS = re.compile(r"\b(stop|don'?t|do not|quit|no more) (suggesting|offering|suggest|offer|interrupting|interrupt)\b(?!.*\b(this|that) (one|task)\b)|\b(only|just) (talk|speak) when i\b", re.I)
+_OFFERS = re.compile(r"\b(you can|start|please) (suggest|offer|suggesting|offering) (things|stuff|ideas|again|help)\b|\b(suggest|offer) (things|stuff|help) (again|yourself|on your own|by yourself|without me asking)\b", re.I)
 _VOICE = re.compile(r"\b(change|switch|different|another|new|other)\b.*\bvoice\b", re.I)
 _SPEED = re.compile(r"\b(talk|speak|go|say it|read)\b.*\b(slower|faster)\b|^\W*(slower|faster)\W*$", re.I)
 _MARK = re.compile(r"\[(\d{1,3})\]\s*")
@@ -302,6 +304,7 @@ class Companion:
         self.asking = False  # Jarvis just asked what they like, so the next words are the answer
         self.whys: dict = {}  # what each task has you do, in a sentence
         self.picks: list = []  # tasks it suggested: (project id, row)
+        self.offers = offers.Offers()  # what it may bring up by itself
         self.offered, self.which = False, 0  # whether it just offered to open one, and which
         self.warned = False  # they were told that closing loses unsaved words
         self.aside = False  # answering a question in the middle of a guide
@@ -513,6 +516,7 @@ class Companion:
         threading.Thread(target=self.listen, daemon=True).start()
         self.jarvis.listening = True
         self.welcome()
+        threading.Thread(target=self._watch, daemon=True).start()
         if not self.phrases.speaking:
             self.show("ready", f"Just talk to me. {self.key} pauses")
         threading.Thread(target=self.desktop.escape_twice, args=(self.cut, lambda: self.busy.is_set() or self.walk or self.interview),
@@ -558,6 +562,12 @@ class Companion:
     def hear(self, text: str) -> None:
         text = re.sub(r"^\W*(?:(?:hold on|wait|actually|um+|uh+|well|oh)\W+)+(?=\w+\W+\w)", "", text.strip(), flags=re.I)
         offered, self.offered = self.offered, False
+        if (start := self.offers.take()) and _YES.match(text):
+            self.offers.taken()
+            return start()
+        if (start or offered) and _NO.match(text) and len(text.split()) < 5:
+            self.overlay.send(reply="", unmark=True)
+            return self.show("ready", "Okay")
         if offered and _YES.match(text):
             return self.take_there(1 if "second" in text.lower() else 0 if "first" in text.lower() else self.which)
         if self.keeping and not _QUIT.match(text):
@@ -725,6 +735,11 @@ class Companion:
         elif m := _SIZE.search(text):
             self.settings["font"] = max(12, min(30, self.settings["font"] + (-3 if "smaller" in m[0].lower() else 4)))
             self.overlay.send(font=self.settings["font"])
+        elif _NO_OFFERS.search(text) or _OFFERS.search(text):
+            self.settings["offers"] = not _NO_OFFERS.search(text)
+            self._save("settings.json", self.settings)
+            self.say("Okay, I'll bring something up when I see a way to help." if self.settings["offers"] else "Okay, I'll only talk when you talk to me.", None)
+            return True
         else:
             return False
         self._save("settings.json", self.settings)
@@ -798,12 +813,108 @@ class Companion:
         self.overlay.send(list={"title": "You can ask me to", "items": [
             ["Research a question with you", "todo"], ["Suggest tasks that fit you", "todo"], ["Explain what's on your screen", "todo"],
             ["Press, type and open things for you", "todo"], ["Show you around, step by step", "todo"], ["Think through an experiment", "todo"]]})
-        self.say("What would you like help with?" if met and not again else
+        news = self._news()
+        self.say((news or "What would you like help with?") if met and not again else
                  "Hi, I'm Jarvis. What would you like help with? I can research a question with you, suggest tasks that fit you, or explain what's on your screen.", None)
         if not met:
             self._save("met.json", {"met": True})
         self.turn += 1
         threading.Thread(target=self._fade, args=(self.turn,), daemon=True).start()
+
+    def _news(self) -> str:
+        """What changed since last time, and one thing to go on with. Nothing here needs the model."""
+        if not self.learned.wait(5) or not self.boards:
+            return ""
+        before, rows, today = self._load("known.json"), self._open(), time.strftime("%Y-%m-%d")
+        names = [f"{p}/{t.get('task')}" for p, t, _ in rows]
+        fresh = [r for r, name in zip(rows, names) if name not in before["open"]] if "open" in before else []
+        if self.about and (fits := library.closest(self.about, [t["title"] for _, t, _ in fresh], 1)):
+            fresh = [fresh[i] for i in fits] + [r for i, r in enumerate(fresh) if i not in fits]
+        mine = [(b.get("id"), t) for _, b in self.boards for t in b["mine"]] if before.get("day") != today else []  # once a day is enough
+        self._save("known.json", {"open": names, "day": today})
+        if not mine and not fresh:
+            return ""
+        out = ["Welcome back."]
+        if mine:
+            out.append(f"You're still on {mine[0][1]['title'].rstrip('.')}.")
+        if fresh:
+            out.append(f"{'A new task' if len(fresh) == 1 else f'{len(fresh)} new tasks'} opened since last time{': ' if len(fresh) == 1 else ', such as '}{fresh[0][1]['title'].rstrip('.')}.")
+        self.picks, self.which, self.offered = [mine[0] if mine else fresh[0][:2]], 0, True
+        return " ".join([*out, f"Want me to open {'yours' if mine and fresh else 'it'}, or can I help with something else?"])
+
+    # ---- bringing something up by itself
+    def _watch(self) -> None:
+        """Notice when a Stationhouse page stays open. Only a browser is looked at, and only its address, never the page or a picture."""
+        before, page, since = None, "", 0.0
+        while True:
+            time.sleep(3)
+            try:
+                if self.paused or self.settings.get("offers") is False:
+                    before = None
+                    continue
+                now = self.desktop.front_page()
+                if now != before:
+                    before, since, page = now, time.monotonic(), self._page(now[0]) if now else ""
+                if page and time.monotonic() - since >= self.offers.DWELL:
+                    self.bring_up(page)
+            except Exception as e:  # an offer is never worth an error on the screen
+                print(f"noticing: {type(e).__name__}", file=sys.stderr)
+                time.sleep(30)
+
+    def _page(self, window: int) -> str:
+        """The address of a Stationhouse page, or nothing."""
+        if not self.scanning.acquire(blocking=False):
+            return ""
+        try:
+            return self.controls.ask(do="page", window=window).get("address") or ""
+        finally:
+            self.scanning.release()
+
+    def _idea(self, page: str) -> tuple | None:
+        """What could help on this page: (what it is about, the words, what a yes starts)."""
+        path = re.sub(r"^(https?://)?(www\.)?stationhouse\.ai/?|[?#].*$|/$", "", page)
+        for mine, project, t in [(k == "mine", b["id"], t) for _, b in self.boards if b.get("id") for k in ("mine", "open") for t in b[k]]:
+            if path and path == re.sub(r"^https?://stationhouse\.ai/|/$", "", t.get("url") or ""):
+                return path, "This one is yours. Want me to go over what it asks for?" if mine else "Want me to tell you what this task has you do, in plain words?", lambda: self._go_over(project, t)
+        if any(path in (b.get("id"), f"{b.get('id')}/tasks") for _, b in self.boards if b.get("open")):
+            return "tasks", "Want me to find a task that fits you?", lambda: self.suggest("")
+        return None
+
+    def _go_over(self, project: str, t: dict) -> None:
+        self.picks, self.which = [(project, t)], 0
+        self.show("thinking", short(t["title"]))
+        self.answer("Tell me more about that task.")
+
+    def bring_up(self, page: str) -> bool:
+        """Say one short offer, unless they are busy. A yes within a minute starts it, and anything else drops it."""
+        if self.busy.is_set() or self.phrases.speaking or self.talking or self.paused or self.walk or self.interview or self.researching or self.waiting or self.keeping \
+                or self.asking or self.typing.locked() or not (idea := self._idea(page)) or not self.offers.may(idea[0]) or self.desktop.microphone_user():
+            return False
+        self.busy.set()
+        self.stop.clear()
+        try:
+            self.say(idea[1], None)
+            self.offers.make(idea[0], idea[2])
+            self.rest()
+        finally:
+            self.busy.clear()
+        self.turn += 1
+        threading.Thread(target=self._fade, args=(self.turn,), daemon=True).start()
+        return True
+
+    def _onward(self, question: str) -> str:
+        """An open task about the same thing as the question they just worked on, so that reading can become taking part."""
+        rows = self._open()
+        near = library.closest(question, [f"{t['title']} {self._known(p, t)[:600]}" for p, t, _ in rows])
+        if not near:
+            return ""
+        self.picks, self.which, self.offered = [rows[near[0]][:2]], 0, True
+        return f" There's an open task close to this: {self.picks[0][1]['title'].rstrip('.')}. Want me to open it?"
+
+    def _known(self, project: str, t: dict) -> str:
+        """The words of a task that was already read."""
+        got = self.tasks.get((project, t.get("task")))
+        return got.result()["description"] if got and got.done() and not got.exception() else ""
 
     def suggest(self, text: str) -> None:
         """Tasks for this person: what they said about themselves, set against what is really open."""
@@ -827,7 +938,13 @@ class Companion:
         choice = self.pool.submit(self.jarvis.choose, self._choosing(rows, person), form)
         self.say("Let me look at what's open.", None)
         self.show("thinking", "Finding tasks that fit you")
-        got = choice.result(timeout=60)
+        try:
+            got = choice.result(timeout=60)
+        except platform.ModelProblem:  # match by words instead
+            near = library.closest(self.about, [f"{t['title']} {self._known(p, t)[:600]}" for p, t, _ in rows], 1)
+            if not near:
+                raise
+            got = {"tasks": [i + 1 for i in near[:2]]}
         self.picks = [rows[n - 1][:2] for n in dict.fromkeys(got["tasks"]) if 0 < n <= len(rows)][:2]
         if self.stop.is_set() or not self.picks:
             return self.rest()
@@ -879,8 +996,7 @@ class Companion:
     def _choosing(self, rows: list, person: str = "") -> list:
         listed = []
         for n, (project, t, name) in enumerate(rows, 1):
-            known = self.tasks.get((project, t.get("task")))
-            more = known.result()["description"][:170] if known and known.done() and not known.exception() else ""
+            more = self._known(project, t)[:170]
             listed.append(f"[{n}] {t['title']} (project: {name}). {' '.join(more.split())}")
         return [{"role": "system", "content": CHOOSE},
                 {"role": "user", "content": "<tasks>\n" + "\n".join(listed) + f"\n</tasks>\n{person}"}]
@@ -915,6 +1031,8 @@ class Companion:
     def _describe(self) -> None:
         """While nobody is talking, get a sentence ready for each open task, so that suggestions come sooner."""
         for project, t, _ in self._open():
+            if getattr(getattr(self.jarvis, "online", None), "talking", False):
+                return  # the free limit is better spent on what they ask
             while self.busy.is_set() or self.phrases.speaking or self.paused or self.walk or self.interview:
                 time.sleep(1)
             self._why(project, t, False)
@@ -1088,12 +1206,12 @@ class Companion:
             self.waiting = ""
             if _NO.match(text):
                 self.left, self.following = s.turn, False
-                self.say("Okay, nothing is saved. It stays on the page until you start another question or close me.", None)
+                self.say("Okay, nothing is saved. It stays on the page until you start another question or close me." + self._onward(s.question), None)
             elif re.match(r"\W*(yes|yeah|yep|sure|ok(ay)?|please|save|go ahead)\b", text, re.I):
                 try:
                     s.save()
                     self.left, self.following = s.turn, False
-                    self.say("Saved in Documents, Stationhouse, Research.", None)
+                    self.say("Saved in Documents, Stationhouse, Research." + self._onward(s.question), None)
                 except OSError as e:
                     print(f"saving: {e}", file=sys.stderr)
                     self.say("I couldn't write the file. Your notes are still on the page.", None)
@@ -1314,20 +1432,37 @@ class Companion:
                     said.append(words)
                     yield words, box
 
-        self.say_all(parts())
+        try:
+            self.say_all(parts())
+        except platform.ModelProblem as e:
+            if said or not (words := self._plain_answer(question, about, e)):
+                raise
+            print(f"answered without the model: {type(e).__name__}", file=sys.stderr)
+            said.append(words)
+            self.say(words, None)
         if skip:
             return self.rest()
         if not said and not self.stop.is_set():
             self.say("I don't have an answer for that. Try asking another way.", None)
         if self.added:  # they changed the question: the next answer covers both
             return
-        if said and picked and not self.stop.is_set():
+        url = re.sub(r"^https?://|/$", "", self.picks[self.which][1].get("url") or "-") if picked else ""
+        if said and picked and not self.stop.is_set() and url not in self.address:  # they already have it open
             self.offered = True
             self.say("Want me to open it?", None)
         self.history += [{"role": "user", "content": question[:800]}, {"role": "assistant", "content": " ".join(said)[:600]}] if said else []
         self.rest()
         if self.stop.is_set():
             self.overlay.send(reply="", unmark=True)
+
+    def _plain_answer(self, question: str, about: str, problem: Exception) -> str:
+        """What Stationhouse itself says, word for word, for when there is no room to think."""
+        why = "I can't think it through right now, because " + ("your computer is short of memory." if isinstance(problem, platform.LowMemory) else "my model isn't answering.")
+        if about:
+            said = research.sentences(re.sub(r"[*_`]|^#.*$", "", library._without_links(about.split("\n", 1)[-1]), flags=re.M))[:2]
+            return f"{why} The task itself says: {' '.join(said)}" if said else ""
+        _, lines = research.shortlist(question, self.library.look(question)) if _NOTES.search(question) else ([], [])
+        return f"{why} Stationhouse says: {lines[0][1]}" if lines else ""
 
     def _pick(self, text: str) -> int:
         """Which suggestion they mean: the one they name, or the one they last talked about."""
