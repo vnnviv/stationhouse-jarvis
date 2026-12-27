@@ -140,7 +140,7 @@ def run_evidence(base: str, model: str) -> list[dict]:
                 raise SystemExit(f"{model}: {e}")
             except ValueError:
                 helps = "no valid reply"
-            said = research.is_answer(s["text"], helps)
+            said = research.is_answer(s["text"], helps, case["question"])
             rows.append({"model": model, "split": case["split"], "question": case["question"], "sentence": s["text"], "answers": s["answers"], "helps": helps,
                          "ok": said == s["answers"], "seconds": round(time.perf_counter() - start, 2)})
             print("." if rows[-1]["ok"] else "x", end="", flush=True)

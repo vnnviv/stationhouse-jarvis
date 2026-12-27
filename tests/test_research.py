@@ -367,3 +367,22 @@ def test_ordinary_talk_does_not_start_a_session(talk, text):
     c, _, _, s = talk
     c._research(text)
     assert s.step == "empty" and c.waiting == ""
+
+
+def test_a_definition_answers_only_a_question_about_what_something_is():
+    line = "Prompt engineering is the practice of designing instructions given to a model to get more accurate outputs."
+    assert not research.is_answer(line, "answers", "Do longer prompts make models more accurate?")
+    assert research.is_answer(line, "answers", "What is prompt engineering?")
+    assert research.is_answer("Longer prompts raised accuracy from 55% to 64%.", "answers", "Do longer prompts make models more accurate?")
+
+
+def test_a_name_is_given_back_whole_even_when_one_of_its_words_is_known():
+    sources = [{"title": "Elephants", "text": "Honesty in language models."}]
+    assert research.unseen("Does the purple elephant metric predict honesty in language models?", sources) == "purple elephant metric"
+
+
+def test_one_word_in_two_forms_counts_as_the_same():
+    paper = {"where": "Paper", "title": "Worked examples in prompts", "url": "https://x.org/1", "date": "", "about": "", "for": "longer prompts language model accuracy",
+             "text": "Longer prompts with eight worked examples raised accuracy on word problems from 55% to 64%."}
+    _, lines = research.shortlist("Do longer prompts make language models more accurate?", [paper])
+    assert lines and library._words("conspiracy accurate") == library._words("conspiracies accuracy")

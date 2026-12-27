@@ -38,6 +38,7 @@ For the question "Do pictures help people learn?":
 "Pictures are common in school books." partly
 "Our camera learns to sort pictures of people." other
 "We showed 40 people pictures and asked them questions." other
+"Pupils with longer lessons remembered more words." other, because lessons are not pictures
 For the question "What would be a fair test of pictures?":
 "The test still needs a group that learns without pictures." answers, because it names what the question asks for
 "Scores rose from 20% to 60%." partly"""
@@ -71,8 +72,10 @@ _DO_THIS = re.compile(r"(measure|use|compare|run|check|test|try|make|add|keep|fi
 _BUT = re.compile(r"(?:,|;|\u2014|\.)?\s+(?=(?:yet|but|however|although|though)\b)", re.I)
 _FOUND = re.compile(r"\b(we (find|found|show|demonstrate)|results?|finds|found|shows?|suggests?|improv\w+|increas\w+|reduc\w+|decreas\w+|(more|less|better|worse|higher|lower) than|however|yet|but|only|limit\w*)\b", re.I)
 _METHOD = re.compile(r"\b(we (also |then |first )?(propose|study|explore|introduce|consider|present|use|investigate|replicate|rank|develop|test|evaluate|compare|train|apply|examine|analy[sz]e|build)|this paper (proposes|introduces|presents)|(can be |is |are )defined as|refers? to)\b", re.I)
+_DEFINES = re.compile(r"\b(is|are|means?) (an? |the )?(\w+ )?(practice|process|study|field|task|technique|method|type|kind|form|term|ability|tendency|use) (of|for|that|in which|where)\b|\b(defined as|refers? to|(also )?called)\b", re.I)
+_WHAT_IS = re.compile(r"\bwhat('s| is| are| does| do)\b(?!.*\b(happen|effect|best|fair|good|cause))|\bmean(ing|s)?\b|\bdefin", re.I)
 _LIMIT = re.compile(r"^(however|but|yet|still|that said)\b|\b(provisional|preliminary|caution|limitations?|not yet|replicat\w+)\b", re.I)
-_VAGUE = set("too much many very often always ever lot kind also just like good bad better worse best right wrong new".split())
+_VAGUE = set("predict predicts measure measures cause causes affect affects improve improves reduce reduces increase increases influence depend depends lead leads too much many very often always ever lot kind also just like good bad better worse best right wrong new".split())
 _SMALL = set("a an and are as at be been but by did do does for from had has have i if in into is it its me my of on or our so than that the their them then there "
              "these they this those to was we were what when where which who why will with would you your not no".split())
 
@@ -101,13 +104,19 @@ def _pairs(text: str) -> set:
 def unseen(question: str, sources: list) -> str:
     """A name in the question, such as "purple elephant score", that no source uses in any form. Single words don't count, because a source may say them differently."""
     body = " ".join(f"{s['title']} {s['text']}" for s in sources).lower()
-    telling, runs = set(main_words(question).lower().split()) - _VAGUE, [[]]
+    telling, runs, new = set(main_words(question).lower().split()) - _VAGUE, [[]], []
     for w in re.findall(r"[\w-]+|[^\w\s]", question.lower()):
-        if w in telling and len(w) > 2 and not re.search(rf"\b{re.escape(w[:4])}", body):
+        if w in telling and len(w) > 2:
             runs[-1].append(w)
+            if not re.search(rf"\b{re.escape(w[:4])}", body):
+                new.append(w)
         else:
             runs.append([])
-    best = max(runs, key=len)
+    best = max(runs, key=lambda run: sum(w in new for w in run))
+    while best and best[0] not in new:
+        best = best[1:]
+    while best and best[-1] not in new:
+        best = best[:-1]
     return " ".join(best) if len(best) > 1 else ""
 
 
@@ -115,7 +124,8 @@ def shortlist(question: str, found: list) -> tuple[list, list]:
     """The sources that fit best, and their most telling sentences as (source number, sentence), best first."""
     want, close = _stem(question), _pairs(question)
     ranked = []
-    share = lambda words, body: len(_stem(words) & body) / max(len(_stem(words)), 1)  # noqa: E731
+    empty = _stem(" ".join(_VAGUE))  # "too much" is in no paper
+    share = lambda words, body: len((_stem(words) - empty) & body) / max(len(_stem(words) - empty), 1)  # noqa: E731
     for s in found:
         if s.get("retracted"):  # never evidence
             continue
@@ -125,7 +135,7 @@ def shortlist(question: str, found: list) -> tuple[list, list]:
         if not scored:
             continue
         body = set().union(*(_stem(line) for _, _, line in scored[:40]))
-        fit = share(question, body | title)
+        fit = share(main_words(question), body | title)
         found_by = share(s.get("for") or question, body | title)
         if s["where"] != "Stationhouse" and not s.get("asked") and not (fit > 0.5 or fit >= 0.3 and found_by > 0.6):  # shares a word or two by accident
             continue
@@ -146,8 +156,10 @@ def shortlist(question: str, found: list) -> tuple[list, list]:
     return [s for s, _ in kept], [(n, line) for _, n, line in sorted(lines)]  # the best source gives more sentences, and the others still get a turn
 
 
-def is_answer(line: str, helps: str) -> bool:
-    """Whether a judged sentence counts as an answer. Saying what was done, with no result, never does."""
+def is_answer(line: str, helps: str, question: str = "") -> bool:
+    """Whether a judged sentence counts as an answer. Saying what was done, with no result, never does. Nor does saying what a word means, unless they asked that."""
+    if _DEFINES.search(line) and not _WHAT_IS.search(question):
+        return False
     return helps == "answers" and not (_METHOD.search(line) and not _FOUND.search(line))
 
 
@@ -414,7 +426,7 @@ class Session:
             for (n, line), (helps, fit) in zip(lines, judged):
                 if helps == "other":
                     continue
-                direct = is_answer(line, helps) and not strange  # a line can't answer a question about something it never names
+                direct = is_answer(line, helps, self.question) and not strange  # a line can't answer a question about something it never names
                 quotes.append({"source": n, "quote": line, "direct": direct, "fit": fit, "link": link(sources[n]["url"], line)})
             direct = [q for q in quotes if q["direct"]]
             direct = direct[:4]

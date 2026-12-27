@@ -129,27 +129,36 @@ def front_handle() -> int:
 BROWSERS = {"msedge", "chrome", "brave", "vivaldi", "opera", "firefox", "chromium"}
 
 
-def front_page() -> tuple | None:
-    """The window in use and its title, when it is a web browser. The title only tells when another page opens."""
+def program(pid: int) -> str:
+    """The name of a running program, such as "msedge", or nothing."""
     from ctypes import wintypes
 
-    user, kernel = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    kernel = ctypes.WinDLL("kernel32")
     kernel.OpenProcess.argtypes, kernel.OpenProcess.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE
     kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-    if not (window := front_handle()):
-        return None
-    pid, size, path, title = wintypes.DWORD(), wintypes.DWORD(500), ctypes.create_unicode_buffer(500), ctypes.create_unicode_buffer(300)
-    user.GetWindowThreadProcessId(window, ctypes.byref(pid))
-    if not (process := kernel.OpenProcess(0x1000, False, pid.value)):  # only its name is asked for
-        return None
+    if not (process := kernel.OpenProcess(0x1000, False, pid)):  # the right to ask for its name and little else
+        return ""
+    size, path = wintypes.DWORD(500), ctypes.create_unicode_buffer(500)
     try:
         known = kernel.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
     finally:
         kernel.CloseHandle(process)
-    if not known or path.value.rsplit("\\", 1)[-1].lower().removesuffix(".exe") not in BROWSERS:
+    return path.value.rsplit("\\", 1)[-1].lower().removesuffix(".exe") if known else ""
+
+
+def front_page() -> tuple | None:
+    """The window in use and its title, when it is a web browser. The title only tells when another page opens."""
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    if not (window := front_handle()):
+        return None
+    pid, title = wintypes.DWORD(), ctypes.create_unicode_buffer(300)
+    user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+    if program(pid.value) not in BROWSERS:
         return None
     user.GetWindowTextW(window, title, 300)
     return window, title.value

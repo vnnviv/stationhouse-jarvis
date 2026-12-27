@@ -1,8 +1,11 @@
 """What Jarvis brings up by itself, and what it can still do when its model can't run."""
+import os
+import sys
+
 import pytest
 from test_companion import HOME, MARIN, home, jarvis, ready, said  # noqa: F401  (home is a fixture)
 
-from stationhouse_jarvis import companion, library, offers, platform
+from stationhouse_jarvis import companion, desktop, library, offers, platform
 
 PAGE = "https://stationhouse.ai/marin/tasks/2?tab=files"
 
@@ -165,3 +168,9 @@ def test_without_room_to_think_tasks_are_matched_by_their_words(monkeypatch):
     model.choose = lambda *a, **k: next(full())
     c.hear("Suggest a task, I like finding neurons")
     assert "The closest match I can see is Find the Evil Neuron." in said(desk)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="asks Windows")
+def test_windows_tells_which_program_is_in_front():
+    assert desktop.program(os.getpid()).startswith("python") and desktop.program(0) == ""
+    assert desktop.front_page() is None or isinstance(desktop.front_page()[1], str)

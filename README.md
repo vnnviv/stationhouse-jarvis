@@ -276,12 +276,12 @@ Limits of this test:
 
 ```powershell
 uv venv
-uv pip install -e ".[dev]" git+https://github.com/Station-House/stationhouse-cli
+uv pip install -e ".[dev]" numpy git+https://github.com/Station-House/stationhouse-cli
 .venv\Scripts\activate
 pytest
 ```
 
-The tests that call Stationhouse are skipped when its command is not installed.
+The tests that call Stationhouse are skipped when its command is not installed. [CONTRIBUTING.md](CONTRIBUTING.md) lists the rules every change keeps, where things are, and good first changes.
 
 ---
 

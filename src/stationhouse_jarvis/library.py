@@ -45,7 +45,8 @@ def _words(text: str) -> list:
     for w in re.findall(r"[a-z0-9]+", text.lower()):
         if w not in _COMMON and len(w) > 1:
             w = re.sub(r"(ies|ing|ed|es|s)$", "", w) if len(w) > 4 else w.rstrip("s") if len(w) == 4 else w
-            out.append(w.rstrip("e") if len(w) > 3 else w)  # so that "tune" finds "tuned"
+            w = w.rstrip("e") if len(w) > 3 else w  # so that "tune" finds "tuned"
+            out.append(re.sub(r"ac$", "at", w.rstrip("y")) if len(w) > 4 else w)  # "conspiracies" and "conspiracy", "accuracy" and "accurate"
     return out
 
 
