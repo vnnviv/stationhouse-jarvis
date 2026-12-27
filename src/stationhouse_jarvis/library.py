@@ -15,6 +15,25 @@ _COMMON = set("a an and are as at be been but by can could did do does for from 
               "them then there these they this those to up us was we were what when where which who why will with would you your about please tell explain jarvis "
               "stationhouse station house project projects mean means work works".split())
 
+# What people ask in their own words, and the headings that answer it.
+_KINDS = [(re.compile(q, re.I), re.compile(h, re.I)) for q, h in (
+    (r"\bwho\b.*\bfor\b", r"who it"),
+    (r"\b(what('s| is| are| does)|about|purpose|goal|question)\b", r"research question|why this project|^About$"),
+    (r"\b(why|matters?|important|point of)\b", r"why this project|research question"),
+    (r"\b(start|begin|beginners?|new|first|easy|easiest)\b", r"start here|how to contribute"),
+    (r"\b(contribute|help|join|take part|get involved|do i)\b", r"how to contribute|start here"),
+    (r"\b(runs?|rules?|guidelines?|review(ed|ers?|s)?|how does|organi[sz]ed|allowed)\b", r"how it runs|how to contribute"),
+    (r"\b(plan|phases?|next|stages?|roadmap|milestones?)\b", r"plan|phase"),
+    (r"\b(read|papers?|reading|resources?|learn)\b", r"reading list|resources"),
+    (r"\b(find|found|findings?|results?|discover(ed)?|learned|shown)\b", r"finding|latest update"),
+    (r"\b(latest|news|recent(ly)?|updates?|changed|moved|happening)\b", r"latest update|moved"))]
+
+
+def _without_links(text: str) -> str:
+    """Keep the words of a link and drop its address, which would match questions by accident."""
+    text = re.sub(r"!?\[([^\]]*)\]\([^)\s]*(?:\s+\"[^\"]*\")?\)", r"\1", text)
+    return re.sub(r"\(?https?://[^\s)]+\)?", "", text)
+
 
 def _words(text: str) -> list:
     """Plain word stems, so that 'controls' finds 'control'."""
@@ -53,7 +72,7 @@ class Library:
         self.names: dict = {}  # words of a project's name to its title
 
     def add(self, project: str, kind: str, text: str) -> None:
-        for head, words in passages(text):
+        for head, words in passages(_without_links(text)):
             self.pages.append((project, f"{kind}: {head}" if head else kind, words, Counter(_words(f"{head} {head} {kind} {words}"))))
 
     def read(self, project: str, title: str) -> None:
@@ -70,9 +89,13 @@ class Library:
     def find(self, question: str, here: str = "", most: int = 3, size: int = 1700) -> str:
         """The passages that share the most telling words with the question, or nothing when none really do."""
         asked = set(_words(question))
-        if not asked or not self.pages:
+        if not self.pages:
             return ""
         named = {t for t, n in self.names.items() if n & asked}
+        kinds = [h for q, h in _KINDS if q.search(question)]
+        if not named and here and re.search(r"\b(this|the) project\b|\b(does|is) it\b", question, re.I):
+            named = {here}  # they are on its page
+        asked -= set().union(*(self.names.get(t, set()) for t in named))  # its name is on every page, so it tells nothing
         seen = Counter(w for _, _, _, words in self.pages for w in words)
         scored = []
         for project, kind, text, words in self.pages:
@@ -80,7 +103,8 @@ class Library:
                 continue
             score = sum(math.log(1 + len(self.pages) / seen[w]) * min(words[w], 3) for w in asked if w in words)
             hits = sum(w in words for w in asked)
-            if named and not hits and kind.startswith("About"):
+            score += 6 * any(h.search(kind.split(": ", 1)[-1]) or h.search(kind) for h in kinds) if named or hits or re.search(r"\bprojects?\b", question, re.I) else 0
+            if named and not score and kind.startswith("About"):
                 score = 0.1  # "tell me about Marin": the start of its own page
             if score > 0:
                 scored.append((score * (1.3 if project == here else 1) / (1 + len(text) / 4000), project, kind, text))

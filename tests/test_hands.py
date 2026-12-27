@@ -114,6 +114,7 @@ def test_with_control_on_everyday_questions_are_still_answered(monkeypatch, say)
     ("Start my own", "Button", "msedge", SITE, "ask"), ("Do the thing", "Button", "msedge", SITE, "ask"), ("Send", "Button", "msedge", "", "ask"),
     ("Delete account", "Hyperlink", "chrome", "", "ask"), ("", "Button", "chrome", "", "ask"), ("Buy now", "Button", "chrome", "", "no"),
     ("Password", "Edit", "chrome", "", "no"), ("Clear", "Button", "WindowsTerminal", "", "no"), ("Bluetooth", "Button", "SystemSettings", "", "ask"),
+    ("Claim this task now", "Hyperlink", "msedge", SITE, "ask"), ("Design an Experiment to Verify Firings", "Hyperlink", "msedge", SITE, "go"),
     ("Tasks", "TabItem", "msedge", "https://stationhouse.ai.evil.com/", "go"), ("Mine", "Button", "msedge", "https://evil.com/stationhouse.ai", "go"),
 ])
 def test_the_rules(name, kind, app, address, want):
@@ -203,6 +204,14 @@ def test_typing_ends_when_another_window_comes_up():
     assert 0 < len(desk.written) < 40
 
 
+def test_a_key_press_ends_the_typing():
+    c, desk, _ = able()
+    ticks = iter([0, 0, 0, 1, 1, 2, 9] + [9] * 50)
+    desk.touched = lambda: (5, 5, next(ticks))
+    c.hands.type("a long line of words that takes several goes to type out in full")
+    assert 0 < len(desk.written) < 40 and c.stop.is_set()
+
+
 # ---- doing it
 
 def test_opening_goes_from_page_to_window_to_app(home):  # noqa: F811
@@ -281,6 +290,15 @@ def test_the_library_finds_the_part_that_answers(monkeypatch):
     assert "lens readout" in lib.find("How do I contribute to Marin?") and "judge" not in lib.find("How do I contribute to Marin?")
     assert "Two reviewers" in lib.find("who are the reviewers?")
     assert lib.find("what's for dinner tonight?") == ""
+
+
+def test_the_library_goes_by_what_is_asked_and_not_by_links():
+    lib = library.Library()
+    lib.names["Marin Neuron Atlas"] = {"marin", "neuron", "atla"}
+    lib.add("Marin Neuron Atlas", "About", ABOUT + "\n\n## Reading list\n\n[A paper](https://example.test/marin/run/marin-neuron) on neurons.")
+    assert lib.find("How does Marin run?").startswith("[Marin Neuron Atlas, About: How it runs]")
+    assert "example.test" not in lib.find("What should I read for Marin?")
+    assert lib.find("what's for dinner tonight?", "Marin Neuron Atlas") == ""
 
 
 def test_questions_about_a_project_come_with_its_own_page():

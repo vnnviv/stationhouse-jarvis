@@ -35,6 +35,8 @@ _OFF_APPS = re.compile(r"\b(powershell|terminal|command prompt|registry|regedit|
 _CALM = re.compile(r"^(open to claim|all( tasks| projects)?|mine|in review|completed|filters?|sort.*|search|menu|show (more|less|all)|expand.*|collapse.*|next|previous|back|"
                    r"copy( link)?|theme|toggle .*|overview|activity|tasks|posts|polls|results|more|details|close( menu| dialog| panel)?|\d+)$", re.I)
 
+_DOES = re.compile(r"^(claim|join|leave|submit|start my|post|send|delete|release|drop|sign out|log out)\b", re.I)
+
 # ---- commands that need no thinking
 _POLITE = r"^\W*(?:(?:hey |ok(?:ay)? )?jarvis\W+)?(?:(?:can|could|would) you |please |just |now |and |then |let'?s |go ahead and )*"
 _TAIL = r"(?: please| for me| now)*\W*$"
@@ -103,6 +105,8 @@ def rule(name: str, kind: str, app: str, address: str) -> str:
     if not plain(name) or app.lower() == "systemsettings" and kind in ("Button", "CheckBox", "ComboBox", "RadioButton"):
         return "ask"
     if on_stationhouse(address):
+        if _DOES.match(name.strip()):  # a link can do something too
+            return "ask"
         if _CALM.match(name.strip()) or kind == "TabItem" or kind == "Hyperlink" and len(name.split()) > 3:
             return "go"
         if kind in ("Button", "SplitButton", "MenuItem", "CheckBox", "RadioButton"):
@@ -431,12 +435,16 @@ class Hands:
             return "stopped"
         self.tell("Typing")
         window = self.desk.front_handle()
+        wrote = None
         for i in range(0, len(text), 12):
-            if self.c.stop.is_set() or self.desk.front_handle() != window or self._moved():
+            # A key they press shows up as newer than Jarvis's own last one.
+            if self.c.stop.is_set() or self.desk.front_handle() != window or self._moved() or wrote not in (None, self.desk.touched()[2]):
                 self.c.stop.set()
                 self.stopped()
                 return "stopped"
             self.desk.write_text(text[i:i + 12])
+            time.sleep(0.01)
+            wrote = self.desk.touched()[2]
             time.sleep(0.03)
         self.settle()
         self.finish("Typed it")
