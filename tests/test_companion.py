@@ -838,3 +838,22 @@ def test_only_a_whole_command_is_done_early():
     for text, now in (("Scroll down.", True), ("Stop.", True), ("Where is Tasks?", True), ("Where is the", False), ("Where is Overview?", False),
                       ("What does a control mean?", False), ("Open Tasks", False)):
         assert c._clear_command(text) is now, text
+
+
+def test_projects_are_read_side_by_side_and_keep_their_order(monkeypatch):
+    c, _, _ = jarvis("ok.")
+    together = threading.Barrier(2, timeout=5)  # opens only when two are being read at the same time
+
+    def board(project):
+        if project in ("a", "b"):
+            together.wait()
+        if project == "c":
+            raise platform.StationhouseError("an older project")
+        return {"open": [], "mine": [], "review": []}
+    monkeypatch.setattr(platform, "projects", lambda: {"items": [{"id": i, "title": i.upper()} for i in "abcd"]})
+    monkeypatch.setattr(platform, "board", board)
+    read, done = [], threading.Event()
+    c.library.read = lambda project, title: (project in "ab" and together.wait(), read.append((project, title)), len(read) == 4 and done.set())
+    c._learn()
+    assert [b["id"] for _, b in c.boards] == ["a", "b", "d"] and c.notes.index("A:") < c.notes.index("B:") < c.notes.index("D:") and not c.trouble
+    assert done.wait(5) and sorted(read) == [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")]  # one without a board still has pages
