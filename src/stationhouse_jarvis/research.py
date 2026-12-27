@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import functools
 import io
 import re
 import sys
@@ -365,6 +366,15 @@ def shorten(jarvis, said: str) -> list:
     return pieces
 
 
+def a_day(when: str) -> str:
+    """A year or a day as a day, such as 2024-01-01, or "" when it is neither."""
+    when = when.strip()
+    try:
+        return f"{datetime.date.fromisoformat(when + '-01-01' if re.fullmatch(r'(19|20)[0-9]{2}', when) else when)}"
+    except ValueError:
+        return ""
+
+
 def main_words(question: str) -> str:
     """The words of a question that say what it is about, for searching."""
     return " ".join([w for w in re.findall(r"[\w-]+", question) if w.lower() not in _SMALL and not _ASKING.fullmatch(w)][:8])
@@ -420,19 +430,21 @@ class Session:
         self.jarvis, self.shelf = jarvis, shelf or library.Library()
         self.folder = folder or Path.home() / "Documents" / "Stationhouse" / "Research"
         self.lock, self.turn, self.changes, self.pushed = threading.RLock(), 0, 0, -1
+        self.quick = False  # someone who knows the field can go straight to the search
         self.mine: list = []  # papers read from their screen. They stay for the next question too
         self._clear()
 
     def _clear(self) -> None:
         self.turn += 1  # work for an earlier question stops counting
         self.english, self.language, self.code = "", "", ""  # the question in English, and the language it was asked in when that is another one
+        self.since, self.last, self.seen = "", "", set()  # only papers from this day on, the day they last saved, and what was quoted then
         self.step, self.question, self.asks, self.searches, self.web = "empty", "", [], [], None
         self.sources, self.quotes, self.result, self.trouble, self.doing, self.error = [], [], None, [], "", ""
         self.notes, self.saved, self.found, self.followed, self.compared, self.tried, self.table = [], "", [], None, None, None, None
 
     def state(self) -> dict:
         with self.lock:
-            return {k: getattr(self, k) for k in ("step", "question", "asks", "searches", "web", "quotes", "result", "trouble", "doing", "error", "notes", "saved", "followed", "compared", "tried", "table", "english", "language", "code", "changes")} | {
+            return {k: getattr(self, k) for k in ("step", "question", "asks", "searches", "web", "quotes", "result", "trouble", "doing", "error", "notes", "saved", "followed", "compared", "tried", "table", "english", "language", "code", "since", "quick", "changes")} | {
                 "mine": [{"title": s["title"], "words": len(s["text"].split())} for s in self.mine],
                 "thinks": getattr(self.jarvis, "where", ""), "sources": [{k: s.get(k, "") for k in ("where", "title", "url", "date", "about")} | {"cite": reference(s)} for s in self.sources]}
 
@@ -451,20 +463,23 @@ class Session:
         return self.step != "empty" and not self.saved and bool(self.notes or self.result or any(a["said"] for a in self.asks))
 
     # ---- 1. the question, and questions back
-    def start(self, question: str) -> dict:
+    def start(self, question: str, quick: bool | None = None) -> dict:
         question = " ".join(question.split())[:600]
         if len(question) < 3:
             raise ValueError("no question")
         with self.lock:
             self._clear()
-            turn = self.turn
-            self._set(turn, step="thinking", question=question, doing="Thinking of what to ask you")
+            turn, self.quick = self.turn, self.quick if quick is None else quick
+            self._set(turn, step="thinking", question=question, doing="Reading your question" if self.quick else "Thinking of what to ask you")
         form = {"type": "object", "required": ["questions", "searches"], "properties": {
             "questions": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string", "maxLength": 120}},
             "searches": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string", "maxLength": 70}}}}
         asks, searches = [], []
         english, language, code = self._read(question)
         self._set(turn, english=english, language=language, code=code)
+        if self.quick:  # their own words only, which someone who knows the field picks well
+            self._set(turn, step="asking", doing="", asks=[], searches=[main_words(english) or english[:70]])
+            return self.state()
         try:
             got = self.jarvis.choose([{"role": "system", "content": ASK}, {"role": "user", "content": english}], form, 110)
             asks = [re.sub(r"^(what do you mean by .+?),? (?:for|to) you\?$", r"\1?", " ".join(str(q).split()), flags=re.I) for q in got.get("questions") or [] if str(q).strip().endswith("?")]
@@ -531,11 +546,13 @@ class Session:
         return self.state()
 
     # ---- 2. looking things up
-    def look(self, web: bool, searches: list | None = None, wait: bool = False) -> dict:
-        """Search, with the web only when the person allowed it for this question."""
+    def look(self, web: bool, searches: list | None = None, wait: bool = False, since: str | None = None) -> dict:
+        """Search, with the web only when the person allowed it for this question. `since` is a year or a day, and "" takes the limit away."""
         with self.lock:
             if self.step not in ("asking", "ready"):
                 raise ValueError("no question yet")
+            if since is not None:
+                self.since = a_day(since)
             clean = [" ".join(str(s).split())[:120] for s in (searches or []) if str(s).strip()][:2]
             self.turn += 1
             turn = self.turn
@@ -595,15 +612,18 @@ class Session:
         try:
             found, trouble = list(self.found), []
             found += [dict(s) for s in self.mine]
-            for words in dict.fromkeys([self.english, *self.searches]):
+            since = self.since if web else ""
+            for words in dict.fromkeys([self.english, *self.searches]) if not since else ():
                 found += self.shelf.look(words)
-            if not self.shelf.pages:
+            if not self.shelf.pages and not since:
                 trouble.append("Stationhouse: its pages haven't loaded yet, so try again in a moment.")
             if web:
                 with ThreadPoolExecutor(2) as pool:  # side by side, and still their own words first
-                    for got, wrong in pool.map(web_sources.look, self.searches):
+                    for got, wrong in pool.map(functools.partial(web_sources.look, since=since) if since else web_sources.look, self.searches):
                         found, trouble = found + got, trouble + wrong
             merged: dict = {}
+            if since:
+                found = [s for s in found if s["url"] not in self.seen]
             for s in found:
                 key = (s["url"], s["title"]) if s["where"] == "Stationhouse" else s["url"] or s["title"]  # one project page has several parts
                 if key in merged and s["where"] == "Stationhouse":
@@ -954,7 +974,7 @@ class Session:
         safe = lambda s: re.sub(r"^(\s*)([#>*+-]|\d+[.)])", r"\1\\\2", " ".join(s.split()))  # noqa: E731
         name = lambda s: safe(s).replace("[", "(").replace("]", ")")  # noqa: E731
         to = lambda s: f"[{name(s['title'])}]({s['url']})" if s["url"] else name(s["title"])  # noqa: E731  a paper on their screen may have no web page
-        out = [f"# {safe(self.question)}", f"Research notes, {datetime.date.today():%Y-%m-%d}."]
+        out = [f"# {safe(self.question)}", f"Research notes, {datetime.date.today():%Y-%m-%d}." + (f" Only papers published since {self.since} were looked for." if self.since and self.web else "")]
         if self.notes:
             out.append("## My thoughts, in my words\n\n" + "\n".join(f"- {safe(n['text'])}" for n in self.notes))
         if said := [a for a in self.asks if a["said"]]:
@@ -999,6 +1019,8 @@ class Session:
                 mine = re.search(r"^## My thoughts, in my words\n\n((?:- .*\n?)+)", text, re.M)
                 self._clear()
                 self.notes = [{"text": plain(line[2:]), "said": ""} for line in (mine[1].splitlines() if mine else [])]
+                day = re.match(r"\d{4}-\d\d-\d\d", text[top.end():])
+                self.last, self.seen = day[0] if day else "", set(re.findall(r"\]\((https://[^\s)]+)\)", text))
                 english, language, code = self._read(plain(top[1]))
                 self._set(self.turn, step="asking", question=plain(top[1]), english=english, language=language, code=code, searches=[main_words(english) or english[:70]], saved=str(path))
                 return True

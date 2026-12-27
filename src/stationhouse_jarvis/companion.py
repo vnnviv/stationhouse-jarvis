@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import collections
 import concurrent.futures
+import datetime
 import json
 import os
 import queue
@@ -133,6 +134,11 @@ _TRIED = re.compile(_POLITE + r"(?:(?:(?:has|did|have)|(?:check|see|find out) (?
 _CITE = re.compile(_POLITE + r"(?:how (?:do|would|should|can) i (?:cite|reference) (?:it|this|that)\b.*|(?:cite|reference) (?:it|this|that)\b.*|who (?:wrote|made|are the authors of) (?:it|this|that)\b.*)\W*$", re.I)
 _COMPARE = re.compile(_POLITE + r"(?:(?:help me )?compare\b.*\b(?:two|both|them|these|those|papers?|sources?|quotes?|studies)\b.*|(?:put|show|see)\b.*\bside by side|"
                       r"(?:how (?:do|are) (?:they|these|those|the two)(?: \w+){0,2} differ\w*|what(?:'s| is) the difference between (?:them|these|those|the two)\b.*))\W*$", re.I)
+_NO_ASKING = re.compile(r"\b(?:skip|no|without|don'?t (?:ask|need)(?: me)?|stop asking(?: me)?) (?:all |any |the |your |those |these )*questions\b|\b(?:just|straight to(?: the)?) search(?:ing)?\b(?! (?:for|about|stationhouse)\b)", re.I)
+_DO_ASK = re.compile(_POLITE + r"ask me (?:the |your |some )?questions (?:again|first)\W*$", re.I)
+_SINCE = re.compile(r"\b(?:since|after|from|newer than|starting in|starting from) (?P<year>(?:19|20)\d\d)\b|\b(?:last|past) (?P<some>\d+|one|two|three|four|five|six|few|couple(?: of)?)? ?years?\b", re.I)
+_ANY_YEAR = re.compile(_POLITE + r"(?:papers from |search |use )?(?:any|every|all) (?:year|years|time|dates?)\W*$", re.I)
+_NEWS = re.compile(_POLITE + r"(?:what(?:'s| is| has been)|is there|are there|look for|check for|find|show me|any)\b.{0,20}\b(?:new|newer|recent)\b.{0,40}\b(?:since (?:last time|then|i (?:last )?(?:looked|saved|checked))|(?:on|for|about) my (?:last |saved )?(?:question|research))\W*$", re.I)
 _TABLE = re.compile(_POLITE + r"(?:make|build|create|give|put|show|fill|lay)\b.{0,40}?\b(?:table|spreadsheet|sheet)\b(?: (?:of|for|from) (?:them|these|those|the|my|all)(?: \w+){0,3}?)?(?:,? (?:with|and add|showing|that shows|including)(?: a column (?:for|with|of|about))? (?P<own>.{3,80}?))?\W*$", re.I)
 _SETUP = re.compile(r"\b(set ?up|get|download|install|finish) (your|jarvis'?s?) (own )?(ai|a\.i\.|model|brain)\b", re.I)
 _NO = re.compile(r"^\W*(no|nope|nah|don'?t|do not|leave it|not now|discard)\b", re.I)
@@ -333,6 +339,8 @@ class Companion:
         self.hands = hands.Hands(self)
         self.brain = getattr(jarvis, "brain", None)
         self.session = getattr(jarvis, "research", None)  # shared with the page
+        if self.session and self.settings.get("quick"):
+            self.session.quick = True
         self.library = self.session.shelf if self.session else library.Library()
         self.along: reading.Paper | None = None  # a paper that they scroll through while Jarvis reads along
         self.paper: dict | None = None  # the paper that was read from their screen last, and the window it was in
@@ -848,6 +856,13 @@ class Companion:
         elif m := _SIZE.search(text):
             self.settings["font"] = max(12, min(30, self.settings["font"] + (-3 if "smaller" in m[0].lower() else 4)))
             self.overlay.send(font=self.settings["font"])
+        elif self.session and (_DO_ASK.match(text) or _NO_ASKING.search(text) and re.search(r"\b(always|from now on|stop|anymore|any more)\b", text, re.I)):
+            self.settings["quick"] = self.session.quick = not _DO_ASK.match(text)
+            self._save("settings.json", self.settings)
+            self.say("Okay. From now on I go straight to the search. Say, ask me questions first, to bring them back." if self.session.quick else "Okay, I'll ask you a couple of questions before I search.", None)
+            if self.session.quick and self.session.step == "asking" and self.waiting != "web" and self.researching:
+                self._may_i()
+            return True
         elif _NO_OFFERS.search(text) or _OFFERS.search(text):
             self.settings["offers"] = not _NO_OFFERS.search(text)
             self._save("settings.json", self.settings)
@@ -1319,6 +1334,9 @@ class Companion:
             self.say("Here it is. It shows the same session, so you can keep talking to me.", None)
             self.rest()
             return True
+        if _NEWS.match(text):
+            self.whats_new()
+            return True
         if _RESUME.search(text) and len(text.split()) < 14:
             self.pick_up()
             return True
@@ -1416,6 +1434,18 @@ class Companion:
             return True
         if m := _TRIED.match(text):
             self.tried(m["idea"] or "")
+            return True
+        if _ANY_YEAR.match(text) and s.since:
+            s.since = ""
+            self.look_up(bool(s.web))
+            return True
+        if (m := _SINCE.search(text)) and re.search(r"\bpapers?\b", text, re.I) and len(text.split()) < 12 and re.match(_POLITE + r"(?:only|show|search|look|find|give|papers)\b", text, re.I):
+            s.since = self._from(m)
+            if s.web:
+                self.look_up(True)
+            else:  # they said Stationhouse only, and this needs the web
+                s.step = "asking"
+                self._may_i()
             return True
         if m := _TABLE.match(text):
             self.lay_out(m["own"] or "")
@@ -1745,13 +1775,24 @@ class Companion:
         self.show("thinking", "Thinking of what to ask you")
         self.skipped, self.following, self.waiting, self.quote = set(), True, "", -1
         s = self.session
+        since = _SINCE.search(question) if re.search(r"\bpapers?\b", question, re.I) else None
         s.start(question)
+        if since:
+            s.since = self._from(since)
+        if not s.asks:
+            return self._may_i()
         self.say(f"Good. A few questions first, and you can skip any. {s.asks[0]['ask']}", None)
         self.rest()
 
     def _before_looking(self, text: str) -> bool:
         s = self.session
+        limit = _SINCE.search(text) if re.search(r"\bpapers?\b", text, re.I) or self.waiting == "web" else None
+        if limit:
+            s.since = self._from(limit)
         if self.waiting != "web":
+            if _NO_ASKING.search(text) or limit and len(text.split()) < 10:
+                self._may_i()
+                return True
             left = [n for n, a in enumerate(s.asks) if not a["said"] and n not in self.skipped]
             if left:
                 if _NOT_YET.search(text) and len(text.split()) < 7:
@@ -1764,20 +1805,58 @@ class Companion:
                     self.say(s.asks[left[1]]["ask"], None)
                     self.rest()
                     return True
-            self.waiting = "web"
-            service = getattr(s.jarvis, "where", "")
-            self.say(f"May I search the public web too? {'The search uses' if service else 'Only these words leave your computer:'} {', or '.join(s.searches)}. Say yes, or say Stationhouse only."
-                     + (f" Your question and what you say about it go to {service}, because you turned the online model on." if service else ""), None)
-            self.rest()
+            self._may_i()
             return True
         if _ONLY.search(text) or _NO.match(text):
             self.look_up(False)
         elif re.match(r"\W*(yes|yeah|yep|sure|ok(ay)?|go ahead|please|search)\b", text, re.I):
             self.look_up(True)
+        elif limit or _ANY_YEAR.match(text):
+            s.since = s.since if limit else ""
+            self._may_i()
         else:
             self.say("Say yes to search the web too, or say Stationhouse only.", None)
             self.rest()
         return True
+
+    def _may_i(self) -> None:
+        """The web is searched only after a yes, and they hear which words go out."""
+        s, self.waiting = self.session, "web"
+        service = getattr(s.jarvis, "where", "")
+        self.say(f"May I search {f'for papers published since {self._spoken(s.since)}' if s.since else 'the public web too'}? {'The search uses' if service else 'Only these words leave your computer:'} {', or '.join(s.searches)}. Say yes, or say Stationhouse only."
+                 + (f" Your question and what you say about it go to {service}, because you turned the online model on." if service else ""), None)
+        self.rest()
+
+    @staticmethod
+    def _from(said: re.Match) -> str:
+        """The day someone means with "since 2023" or "the last two years"."""
+        today = datetime.date.today()
+        if said["year"]:
+            return f"{int(said['year']) + bool(re.match('after|newer', said[0], re.I))}-01-01"
+        some = (said["some"] or "one").lower()
+        years = int(some) if some.isdigit() else {"few": 3, "couple": 2, "couple of": 2}.get(some) or _NUMBERS[some]
+        return f"{today.year - years}-{min(today.month, 12):02}-{min(today.day, 28):02}"
+
+    @staticmethod
+    def _spoken(day: str) -> str:
+        d = datetime.date.fromisoformat(day)
+        return str(d.year) if (d.month, d.day) == (1, 1) else f"{d:%B} {d.day}, {d.year}"
+
+    def whats_new(self) -> None:
+        """Look only at papers that came out since they last saved this question."""
+        s = self.session
+        if s.unsaved:
+            self.say("You still have a question open that isn't saved. Say finish first, then ask me again.", None)
+            return self.rest()
+        if not s.resume() or not s.last:
+            self.say("I don't have any saved research yet. What do you want to find out?", None)
+            self.waiting = "question"
+            return self.rest()
+        self.close()
+        self.skipped, self.following, self.quote = set(), True, -1
+        s.since = str(datetime.date.fromisoformat(s.last) - datetime.timedelta(30))  # some papers are listed weeks after they come out
+        self.say(f"On {self._spoken(s.last)} you saved: {s.question}{'' if s.question[-1] in '.?!' else '.'} I'll look a month further back too, because some papers are listed late, and leave out the ones you have.", None)
+        self._may_i()
 
     def look_up(self, web: bool, searches: list | None = None) -> None:
         """Search and say what is going on meanwhile, then what came back, and hand the thinking to them."""
@@ -1786,7 +1865,7 @@ class Companion:
         self.show("thinking", "Searching")
         s.look(web, searches)
         turn, shown, told = s.turn, "", False
-        self.say(f"I'm searching {'Stationhouse and the web' if web else 'Stationhouse'} now. You don't need to do anything yet.", None)
+        self.say(f"I'm searching {'Stationhouse' if not web else 'for papers since ' + self._spoken(s.since) if s.since else 'Stationhouse and the web'} now. You don't need to do anything yet.", None)
         until = time.monotonic() + 300
         while s.step == "looking" and s.turn == turn and not self.stop.is_set() and time.monotonic() < until:
             if s.doing != shown:
@@ -1815,6 +1894,8 @@ class Companion:
             return [f"No source I found mentions {r['unseen']}, so I can't answer this. Check the name, or try another one. What do you know about it so far?"]
         missed = [f"I couldn't search {' or '.join(dict.fromkeys(t.split(':')[0] for t in s.trouble))} this time."] if s.trouble else []
         if not n:
+            if s.since and s.web:
+                return [f"I found no paper since {self._spoken(s.since)} that answers this.", *missed, "Say, any year, to look further back, or tell me other words to try."]
             return ["I didn't find anything that answers this. That doesn't mean nobody has studied it. Papers often use other words for the same thing.", *missed, "Which words would you try?"]
         if r.get("near"):
             return ["Nothing I found answers this directly, but something comes close.", *missed, turn]

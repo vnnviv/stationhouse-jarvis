@@ -139,8 +139,9 @@ function researchPage(first) {
 
   function askQuestion() {
     const q = area("Your research question", "", 3, { id: "question", placeholder: "For example: does changing one neuron change what a model says?" });
-    const go = button("Start", act(() => go, async () => { if (q.value.trim()) { go.textContent = "Thinking of what to ask you…"; if (!await run({ do: "start", question: q.value })) go.textContent = "Start"; } else q.focus(); }), "main");
-    return [el("h1", {}, "What do you want to find out?"), el("p", {}, "I'll ask a few questions, look things up, and show you exactly what each source says. The thinking and the notes stay yours. You can ask in your own language."), q, el("div", { className: "row" }, go, mic(add(q))), shown_me(), online && thinking()];
+    const quick = el("input", { type: "checkbox", role: "switch", id: "quick", checked: s.quick || localStorage.quick === "yes", on: { change: () => { localStorage.quick = quick.checked ? "yes" : "no"; } } });
+    const go = button("Start", act(() => go, async () => { if (q.value.trim()) { go.textContent = "Thinking of what to ask you…"; if (!await run({ do: "start", question: q.value, quick: quick.checked })) go.textContent = "Start"; } else q.focus(); }), "main");
+    return [el("h1", {}, "What do you want to find out?"), el("p", {}, "I'll ask a few questions, look things up, and show you exactly what each source says. The thinking and the notes stay yours. You can ask in your own language."), q, el("div", { className: "row" }, go, mic(add(q))), el("label", { className: "choice", htmlFor: "quick" }, quick, el("span", {}, "Go straight to the search", el("small", { className: "quiet" }, "Skips the questions back. For when you know the field."))), shown_me(), online && thinking()];
   }
 
   const typed = {};
@@ -149,10 +150,11 @@ function researchPage(first) {
     const words = s.searches.map((w, i) => el("input", { type: "text", value: typed["w" + i] ?? w, "aria-label": `Search words ${i + 1}`, on: { input: (e) => { typed["w" + i] = e.target.value; } } }));
     const look = async (web) => {
       for (let i = 0; i < s.asks.length; i++) { const v = (typed[i] ?? s.asks[i].said).trim(); if (v !== s.asks[i].said && !await run({ do: "reply", number: i, said: v })) return; }
-      await run({ do: "look", web, searches: words.map((w) => w.value) });
+      await run({ do: "look", web, searches: words.map((w) => w.value), since: web ? since.value.trim() : "" });
     };
-    return [el("h2", {}, "First, what do you think?"), el("p", { className: "quiet" }, "Skip any you like. Your answers help sort the evidence, and they stay in your notes as your own words."), boxes,
-      el("section", {}, el("h2", {}, "Where may I look this time?"), el("p", {}, s.thinks ? `The search uses only these words. Change them if you like. Your question and answers also go to ${s.thinks}, because you turned the online model on.` : "For a web search, only these words leave your computer. Change them if you like."), el("div", { className: "row words" }, words),
+    const since = el("input", { type: "text", inputMode: "numeric", pattern: "(19|20)[0-9]{2}(-[0-9]{2}-[0-9]{2})?", maxLength: 10, id: "since", value: typed.since ?? s.since, placeholder: "2024", on: { input: (e) => { typed.since = e.target.value; } } });
+    return [boxes.length ? [el("h2", {}, "First, what do you think?"), el("p", { className: "quiet" }, "Skip any you like. Your answers help sort the evidence, and they stay in your notes as your own words."), boxes] : null,
+      el("section", {}, el("h2", {}, "Where may I look this time?"), el("p", {}, s.thinks ? `The search uses only these words. Change them if you like. Your question and answers also go to ${s.thinks}, because you turned the online model on.` : "For a web search, only these words leave your computer. Change them if you like."), el("div", { className: "row words" }, words), el("div", { className: "row" }, el("label", { htmlFor: "since" }, "Only papers since"), since, el("span", { className: "quiet" }, "A year, if you like. This leaves out websites and Wikipedia.")),
         el("div", { className: "row" }, button("Stationhouse and the web", () => look(true), "main"), button(s.mine.length ? "Stationhouse and my papers" : "Stationhouse only", () => look(false))), shown_me(),
         el("p", { className: "quiet" }, "The web means research papers (OpenAlex, or arXiv when that is busy), Wikipedia, and websites (through Marginalia, or Hacker News when that is busy)."))];
   }
@@ -198,7 +200,7 @@ function researchPage(first) {
     const again = el("input", { type: "text", "aria-label": "New search words", placeholder: "Other search words" }), page = el("input", { type: "url", "aria-label": "Link to a page", placeholder: "https:// link to a page you trust" });
     const more = button("Search again", () => again.value.trim() ? run({ do: "look", web: !!s.web, searches: [again.value] }) : again.focus());
     const use = button("Add this page", act(() => use, async () => { if (page.value.trim()) await run({ do: "page", url: page.value.trim() }); else page.focus(); }));
-    out.push(section("Look further", el("div", { className: "row" }, again, more), el("div", { className: "row" }, page, use), el("p", { className: "quiet" }, s.web ? "This searches the web again, as you allowed for this question." : "This stays on Stationhouse. A page you add is read from the web.")));
+    out.push(section("Look further", el("div", { className: "row" }, again, more), el("div", { className: "row" }, page, use), el("p", { className: "quiet" }, s.web ? `This searches ${s.since ? "for papers since " + s.since : "the web"} again, as you allowed for this question.` : "This stays on Stationhouse. A page you add is read from the web.")));
     return out;
   }
 

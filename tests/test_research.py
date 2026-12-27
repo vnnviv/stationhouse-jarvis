@@ -1,6 +1,7 @@
 """A research session, with stand-ins for the model, Stationhouse and the web."""
 import copy
 import csv
+import datetime
 import io
 import json
 import re
@@ -282,7 +283,7 @@ def test_a_page_keeps_its_words_and_loses_its_menus(monkeypatch):
 
 
 def test_one_site_failing_does_not_lose_the_others(monkeypatch):
-    monkeypatch.setattr(web_sources, "papers", lambda w: [dict(PAPER)])
+    monkeypatch.setattr(web_sources, "papers", lambda w, since="": [dict(PAPER)])
     monkeypatch.setattr(web_sources, "wikipedia", lambda w: 1 / 0)
     monkeypatch.setattr(web_sources, "websites", lambda w: (_ for _ in ()).throw(web_sources.WebError("busy")))
     found, trouble = web_sources.look("x")
@@ -617,3 +618,79 @@ def test_a_table_by_voice(studying):
     s.jarvis = Reader(**copy.deepcopy(GOOD))
     c.hear("Put them in a table with random neurons")
     assert s.table["own"] == "random neurons" and "Which row surprises you?" in said(desk)[-1]
+
+
+def test_someone_who_knows_the_field_goes_straight_to_the_search(session):
+    session.jarvis.choose = lambda *a, **k: pytest.fail("asked the model")
+    out = session.start(QUESTION, quick=True)
+    assert out["step"] == "asking" and out["asks"] == [] and "neuron" in out["searches"][0]
+
+
+def test_skipping_the_questions_by_voice_and_for_good(talk):
+    c, desk, _, s = talk
+    c.hear("Research does steering one neuron change what a model says")
+    c.hear("Skip the questions please")
+    assert "May I search the public web too" in said(desk)[-1] and c.waiting == "web"
+    c.hear("Always skip the questions")
+    assert s.quick and c.settings["quick"]
+    c.hear("Research does steering one neuron change what a model says")
+    assert "May I search" in said(desk)[-1] and not s.asks
+    c.hear("Ask me questions first")
+    assert not s.quick
+
+
+def test_only_papers_from_a_year_on(talk, monkeypatch):
+    c, desk, _, s = talk
+    asked = []
+    monkeypatch.setattr(web_sources, "look", lambda words, since="": asked.append(since) or ([dict(PAPER)], []))
+    c.hear("Research does steering one neuron change what a model says")
+    c.hear("Skip the questions")
+    c.hear("Yes, but only since 2023")
+    assert set(asked) == {"2023-01-01"} and s.quotes and "papers since 2023" in " ".join(said(desk))
+    assert "Only papers published since 2023-01-01" in s.text() and all(x["where"] == "Paper" for x in s.sources)
+    c.waiting = ""
+    asked.clear()
+    c.hear("Any year")
+    assert set(asked) == {""}
+    c.waiting = ""
+    asked.clear()
+    c.hear("Only papers from the last two years")
+    assert set(asked) == {f"{datetime.date.today().year - 2}-{datetime.date.today():%m}-{min(datetime.date.today().day, 28):02}"}
+
+
+@pytest.mark.parametrize("words,day", [("2023", "2023-01-01"), ("2023-05-06", "2023-05-06"), ("", ""), ("soon", ""), ("2023-13-01", ""), ("1850", "")])
+def test_a_year_becomes_a_day(words, day):
+    assert research.a_day(words) == day
+
+
+def test_what_is_new_leaves_out_what_they_had(talk, monkeypatch):
+    c, desk, _, s = talk
+    s.start(QUESTION)
+    s.look(True, wait=True)
+    s.save()
+    s.close()
+    asked, new = [], {**PAPER, "title": "A newer test of steering neurons", "url": "https://arxiv.org/abs/2"}
+    monkeypatch.setattr(web_sources, "look", lambda words, since="": asked.append(since) or ([dict(PAPER), dict(new)], []))
+    c.hear("What's new since last time?")
+    assert QUESTION in " ".join(said(desk)) and not asked and "May I search for papers published since" in said(desk)[-1]
+    c.hear("Yes")
+    assert set(asked) == {str(datetime.date.today() - datetime.timedelta(30))} and [x["url"] for x in s.sources] == [new["url"]]
+
+
+def test_the_day_is_part_of_both_searches(monkeypatch):
+    seen = []
+    monkeypatch.setattr(web_sources, "_json", lambda url, **p: seen.append(p) or {"results": []})
+    monkeypatch.setattr(web_sources, "fetch", lambda url, *a, **k: seen.append(url) or (url, "<feed xmlns='http://www.w3.org/2005/Atom'/>"))
+    monkeypatch.setattr(web_sources.time, "sleep", lambda s: None)
+    assert web_sources.any_papers("steering neurons", "2024-02-01") == []
+    assert seen[0]["filter"] == "from_publication_date:2024-02-01" and "submittedDate%3A%5B202402010000+TO+" in seen[1]
+
+
+@pytest.mark.parametrize("words", ["What's new since last time?", "Is there anything new on my question?", "Any new papers since I last looked?", "Check for new papers about my research"])
+def test_asking_for_news(words):
+    assert companion._NEWS.match(words)
+
+
+@pytest.mark.parametrize("words", ["What's new?", "What is a new model?", "show me the newest task"])
+def test_other_words_are_not_asking_for_news(words):
+    assert not companion._NEWS.match(words)

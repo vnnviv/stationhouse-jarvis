@@ -235,11 +235,11 @@ def in_session(session: research.Session, what: dict) -> dict:
     """One step of a research session, asked for by the page."""
     do = what["do"]
     if do == "start":
-        return session.start(str(what["question"]))
+        return session.start(str(what["question"]), what.get("quick") is True)
     if do == "reply":
         return session.reply(int(what["number"]), str(what["said"]))
     if do == "look":
-        return session.look(what["web"] is True, what.get("searches"))
+        return session.look(what["web"] is True, what.get("searches"), since=str(what["since"]) if "since" in what else None)
     if do == "page":
         return session.add_page(str(what["url"]))
     if do == "drop":

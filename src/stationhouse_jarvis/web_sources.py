@@ -104,9 +104,9 @@ def _clean(text: str) -> str:
 
 # ---- the places to look
 
-def papers(words: str, most: int = 6) -> list:
-    """Research papers and preprints, with their abstracts, from OpenAlex."""
-    return _works(search=words, per_page=most)
+def papers(words: str, most: int = 6, since: str = "") -> list:
+    """Research papers and preprints, with their abstracts, from OpenAlex. `since` is a day, such as 2024-01-01."""
+    return _works(search=words, per_page=most, **({"filter": f"from_publication_date:{since}"} if since else {}))
 
 
 def _openalex(path: str, **what) -> dict:
@@ -155,15 +155,16 @@ def related(source: dict, later: bool, most: int = 25) -> list:
 _arxiv_turn, _arxiv_last = threading.Lock(), [0.0]
 
 
-def arxiv(words: str, most: int = 6) -> list:
+def arxiv(words: str, most: int = 6, since: str = "") -> list:
     """Preprints from arXiv itself, most of them about computer science, physics and maths."""
     terms = [f'all:"{w}"' for w in dict.fromkeys(re.findall(r"[^\W_]+(?:-[^\W_]+)*", words))][:8]
+    days = f" AND submittedDate:[{since.replace('-', '')}0000 TO 299912312359]" if since else ""
     entries: list = []
     for joined in (" AND ", " OR ") if len(terms) > 1 else (" AND ",) if terms else ():  # all of the words first
         with _arxiv_turn:  # arXiv asks for three seconds between requests
             time.sleep(max(0.0, _arxiv_last[0] + 3 - time.monotonic()))
             try:
-                body = fetch("https://export.arxiv.org/api/query?" + urllib.parse.urlencode({"search_query": joined.join(terms), "max_results": most, "sortBy": "relevance"}))[1]
+                body = fetch("https://export.arxiv.org/api/query?" + urllib.parse.urlencode({"search_query": f"({joined.join(terms)}){days}" if days else joined.join(terms), "max_results": most, "sortBy": "relevance"}))[1]
             finally:
                 _arxiv_last[0] = time.monotonic()
         try:
@@ -184,16 +185,16 @@ def arxiv(words: str, most: int = 6) -> list:
     return out
 
 
-def any_papers(words: str) -> list:
+def any_papers(words: str, since: str = "") -> list:
     """Papers from OpenAlex, and from arXiv when OpenAlex has none or doesn't answer, so that one site can't leave someone without papers."""
     trouble = None
     try:
-        if found := papers(words):
+        if found := papers(words, since=since):
             return found
     except WebError as e:
         trouble = e
     try:
-        found = arxiv(words)
+        found = arxiv(words, since=since)
     except WebError as e:
         if trouble:
             raise WebError(f"{trouble} arXiv didn't work either.") from None
@@ -355,13 +356,13 @@ def whole_paper(url: str, file: str = "") -> str:
     return ""
 
 
-def look(words: str) -> tuple[list, list]:
-    """Everything found for these words, and what went wrong, so that a missing source is never hidden."""
+def look(words: str, since: str = "") -> tuple[list, list]:
+    """Everything found for these words, and what went wrong, so that a missing source is never hidden. With a day, only papers, because nothing else says when it was written."""
     import concurrent.futures
 
     found, trouble = [], []
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        jobs = [(name, pool.submit(get, words)) for name, get in (("Papers", any_papers), ("Wikipedia", wikipedia), ("Web search", websites))]
+        jobs = [(name, pool.submit(get, words)) for name, get in ((("Papers", lambda w: any_papers(w, since)),) if since else (("Papers", any_papers), ("Wikipedia", wikipedia), ("Web search", websites)))]
         for name, job in jobs:
             try:
                 got = job.result()

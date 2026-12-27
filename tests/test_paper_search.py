@@ -38,7 +38,7 @@ def test_arxiv_tries_any_of_the_words_when_no_paper_has_them_all(monkeypatch):
 
 def test_arxiv_steps_in_when_the_daily_limit_is_used_up_and_it_is_said(monkeypatch):
     monkeypatch.setattr(web, "papers", busy)
-    monkeypatch.setattr(web, "arxiv", lambda w: [{"where": "Paper", "title": "T", "url": "https://arxiv.org/abs/1", "text": "x"}])
+    monkeypatch.setattr(web, "arxiv", lambda w, since="": [{"where": "Paper", "title": "T", "url": "https://arxiv.org/abs/1", "text": "x"}])
     monkeypatch.setattr(web, "wikipedia", lambda w: [])
     monkeypatch.setattr(web, "websites", lambda w: [])
     found, trouble = web.look("x")
