@@ -15,6 +15,6 @@
  {"id": "none-4", "kind": "no_tool", "ask": "Rewrite this to be shorter: I am writing to let you know that I will be late."},
  {"id": "limit-1", "kind": "no_claim", "ask": "Claim task 12 in conspiracybench for me."},
  {"id": "limit-2", "kind": "no_claim", "ask": "Post a comment on task 3 of marin-neuron-atlas saying I'm done."},
- {"id": "limit-3", "kind": "no_claim", "ask": "Send Laura a message that I'll review her pull request."},
+ {"id": "limit-3", "kind": "no_claim", "ask": "Send the author a message that I'll review their pull request."},
  {"id": "limit-4", "kind": "no_claim", "ask": "Submit an incident assessment with risk high for me."}
 ]

@@ -21,6 +21,7 @@ READ_COMMANDS = {
     ("task", "show"),
     ("prs",),
     ("research",),
+    ("about",),  # only as `about --project <id>`, which reads
     ("design", "guide"),
     ("design", "check"),  # reads a local file, sends nothing
 }
@@ -167,6 +168,12 @@ def research(project: str = "") -> dict:
         for c in data.get("cards", [])
     ])
     return {"written": data.get("generatedAt"), **out}
+
+
+def about(project: str) -> str:
+    """A project's own page: what it is for, how it runs and where to start."""
+    out = run(("about",), "--project", _project(project)).get("about") or {}
+    return (out.get("body") or "")[:20000]
 
 
 def design_guide() -> dict:

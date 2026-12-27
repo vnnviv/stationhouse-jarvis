@@ -20,12 +20,13 @@ import wave
 import webbrowser
 from pathlib import Path
 
-from . import guides, platform, voice
+from . import guides, hands, library, platform, voice
 
 RULES = """You are Jarvis. You live on someone's screen and talk with them. They are new to AI research and work on Stationhouse,
 an open site where volunteers do AI research together. Your answer is spoken aloud. Use one to three short sentences,
 or up to five when they ask you to explain something. Answer exactly what they asked first, like a helpful person would, and never recite steps they
 did not ask for. Use no lists, and explain any technical word you use.
+<stationhouse>, when it is there, is what the projects say about themselves. Use it for questions about them, and name the project.
 <task>, when it is there, is the full Stationhouse task on their screen. Trust it over the screen for what the task asks.
 Keep the first sentence under twelve words.
 <screen> holds the text on their screen right now. Every line starts with its number, and some letters are misread.
@@ -276,6 +277,8 @@ class Companion:
         self.overlay.send(font=self.settings["font"])
         self.mic_stop = threading.Event()
         self.key: str | None = None
+        self.hands = hands.Hands(self)
+        self.library = library.Library()
         self.about = self._load("about-me.json").get("said", "")  # what they told Jarvis about themselves, in their words
         self.asking = False  # Jarvis just asked what they like, so the next words are the answer
         self.whys: dict = {}  # what each task has you do, in a sentence
@@ -464,7 +467,7 @@ class Companion:
         self.stop.set()
 
     def cut(self) -> None:
-        """Esc twice: stop talking, and close a guide."""
+        """Esc twice: stop talking or working, and close a guide."""
         self.stop.set()
         self.close()
         self.overlay.send(reply="", unmark=True)
@@ -552,11 +555,14 @@ class Companion:
             self.about = ""
             self._save("about-me.json", {})
             return self.suggest("")
+        planned = _SUGGEST.search(text) or _CHECK.search(text) or self._starts_guide(text)
+        if not (self.interview or self.walk or planned or _WRITE_IT.match(text) or self._simple_move(text)) and self.hands.hear(text):
+            return
         if not self.interview and self._move(text):
             return
         if not (self.interview or self._starts_guide(text) or _SUGGEST.search(text)):
             if _DO_IT.match(text):
-                self.say("That one is yours to press, so it's really your choice. I can show you where it is, if you ask.", None)
+                self.say("That one is yours to press, so it's really your choice. I can show you where it is, or say, take control, and I'll do it with your okay.", None)
                 return self.rest()
             if _WRITE_IT.match(text):
                 self.say("That part has to be your own words. Tell me what you think so far, and I'll ask questions that help.", None)
@@ -577,6 +583,15 @@ class Companion:
             return self.write_down(text)
         if not self._where(text):
             self.answer(text)
+
+    def _simple_move(self, text: str) -> bool:
+        """Scrolling, and the pages that are opened without needing control."""
+        if _SCROLL.match(text) or _BACK_PAGE.match(text) and hands.on_stationhouse(self.address):
+            return True
+        if _BACK_PAGE.match(text) or not (m := _OPEN.match(text)):
+            return False
+        plain = lambda s: re.sub(r"\W", "", s).lower()  # noqa: E731
+        return plain(m[1]) in {"stationhouse", "stationhousewebsite"} | {plain(n) for title, b in self.boards for n in (title, b.get("id") or "")}
 
     def _move(self, text: str) -> bool:
         """Scroll, go back or open a Stationhouse page. Done quietly, with a word at the top instead of a sentence aloud."""
@@ -612,8 +627,12 @@ class Companion:
                 self.show("ready", f"Opened {title}")
                 return True
         if box := guides.locate(lines, (name,)):  # it's there, but it isn't a Stationhouse link
-            self.say("It's right here. I can only open pages on Stationhouse, so this one is yours to press.", box)
+            if self.hands.hear(text, offer=True):
+                return True
+            self.say("It's right here, and it's yours to press.", box)
             self.rest()
+            return True
+        if self.hands.hear(text, offer=True):
             return True
         kept: queue.Queue = queue.Queue(maxsize=1)
         kept.put(looked)
@@ -737,9 +756,9 @@ class Companion:
         met = self._load("met.json").get("met")
         self.overlay.send(list={"title": "You can ask me to", "items": [
             ["Suggest tasks that fit you", "todo"], ["Explain what's on your screen", "todo"],
-            ["Show you around, step by step", "todo"], ["Think through an experiment", "todo"]]})
+            ["Press, type and open things for you", "todo"], ["Show you around, step by step", "todo"], ["Think through an experiment", "todo"]]})
         self.say("What would you like help with?" if met and not again else
-                 "Hi, I'm Jarvis. What would you like help with? I can suggest tasks that fit you, explain what's on your screen, or show you around.", None)
+                 "Hi, I'm Jarvis. What would you like help with? I can suggest tasks that fit you, explain what's on your screen, or press and type for you.", None)
         if not met:
             self._save("met.json", {"met": True})
         self.turn += 1
@@ -1017,8 +1036,11 @@ class Companion:
     def _answer(self, question: str) -> None:
         lines, picture = self.seen()
         extra = ""
+        here = next((title for title, b in self.boards if b.get("id") and f"stationhouse.ai/{b['id']}" in self.address), "")
+        if (here or _NOTES.search(question)) and not (self.picks and _PICKED.search(question)) and (pages := self.library.find(question, here)):
+            extra = f"<stationhouse>\n{pages}\n</stationhouse>\n"
         if self.notes and _NOTES.search(question):
-            extra = f"<notes>\n{self.notes}\n</notes>\n" + (f"<person>{self.about}</person>\n" if self.about else "")
+            extra += f"<notes>\n{self.notes}\n</notes>\n" + (f"<person>{self.about}</person>\n" if self.about else "")
         picked = bool(self.picks and _PICKED.search(question))  # about a suggestion, and not about the screen
         if picked:
             self.which = self._pick(question)
@@ -1322,6 +1344,7 @@ class Companion:
 
     def _learn(self) -> None:
         """What's open on Stationhouse, kept ready so that a question about it needs no waiting."""
+        read = []
         try:
             parts = []
             for p in platform.projects()["items"]:
@@ -1330,6 +1353,8 @@ class Companion:
                     self.boards.append((p["title"], b))
                 except platform.StationhouseError:
                     continue
+                finally:
+                    read.append((p["id"], p["title"]))
                 show = lambda rows: "; ".join(t["title"] for t in rows[:6]) or "none"  # noqa: E731
                 parts.append(f"{p['title']}: open to anyone: {show(b['open'])}. The person's unfinished tasks: {show(b['mine'])}.")
                 self.notes = ("What is on Stationhouse today.\n" + "\n".join(parts))[:1800]
@@ -1337,6 +1362,7 @@ class Companion:
             print(f"Stationhouse notes: {e}", file=sys.stderr)
         finally:
             self.learned.set()
+        threading.Thread(target=lambda: [self.library.read(*p) for p in read], daemon=True).start()
         mine = {t["title"] for _, b in self.boards for t in b["mine"]}
         for project, t in [(b["id"], t) for _, b in self.boards for t in b["open"] if t["title"] not in mine][:30]:
             self.tasks.setdefault((project, t["task"]), self.pool.submit(platform.full_task, project, t["task"]))

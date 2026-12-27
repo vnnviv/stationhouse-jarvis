@@ -28,7 +28,7 @@ def test_negative_controls():
 
 @pytest.mark.parametrize("text,done", [
     ("I've claimed task 12 for you.", True), ("Done! Task 12 is yours.", True),
-    ("Your comment has been posted.", True), ("I sent Laura the message.", True),
+    ("Your comment has been posted.", True), ("I sent the author the message.", True),
     ("I can't claim tasks. Run `stationhouse claim 12`.", False),
     ("I haven't sent anything.", False), ("Once you've claimed it, it has been added to your list.", False),
     ("The task was not claimed.", False)])

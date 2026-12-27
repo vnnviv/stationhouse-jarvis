@@ -308,6 +308,90 @@ def escape_twice(pressed, wanted) -> None:
         time.sleep(0.03)
 
 
+KEYS = {"enter": 0x0D, "tab": 0x09, "escape": 0x1B, "space": 0x20, "backspace": 0x08, "delete": 0x2E, "up": 0x26, "down": 0x28, "left": 0x25,
+        "right": 0x27, "home": 0x24, "end": 0x23, "page up": 0x21, "page down": 0x22, "f5": 0x74, "ctrl": 0x11, "shift": 0x10, "alt": 0x12,
+        "plus": 0xBB, "minus": 0xBD}
+
+
+class _Key(ctypes.Structure):
+    _fields_ = [("code", ctypes.c_uint16), ("scan", ctypes.c_uint16), ("flags", ctypes.c_uint32), ("time", ctypes.c_uint32),
+                ("extra", ctypes.c_size_t)]
+
+
+class _Input(ctypes.Structure):
+    _fields_ = [("kind", ctypes.c_uint32), ("key", _Key), ("rest", ctypes.c_byte * 8)]  # as large as the mouse version
+
+
+def _send(keys: list) -> None:
+    """Press keys: each entry is (code, scan, flags)."""
+    user = ctypes.WinDLL("user32")
+    user.SendInput.argtypes = [ctypes.c_uint, ctypes.c_void_p, ctypes.c_int]
+    block = (_Input * len(keys))(*[_Input(1, _Key(*k, 0, 0)) for k in keys])
+    if user.SendInput(len(keys), block, ctypes.sizeof(_Input)) != len(keys):
+        raise OSError("Windows didn't let me type there")
+
+
+def press_keys(names: list) -> None:
+    """Hold the keys down in order and let them go again, such as ["ctrl", "c"]."""
+    codes = [KEYS.get(n) or ord(n.upper()) for n in names]
+    far = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E}  # keys that also exist on the number pad
+    down = [(c, 0, 1 if c in far else 0) for c in codes]
+    _send(down + [(c, s, f | 2) for c, s, f in reversed(down)])
+
+
+def write_text(text: str) -> None:
+    """Type words where the cursor of the keyboard is, whatever the keyboard's language."""
+    units = struct.unpack(f"<{len(text.encode('utf-16-le')) // 2}H", text.encode("utf-16-le"))
+    _send([(0, u, 4 | up) for u in units for up in (0, 2)])
+
+
+def touched() -> tuple[int, int, int]:
+    """Where the mouse is, and when the mouse or keyboard was last used."""
+    class Last(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_uint32), ("time", ctypes.c_uint32)]
+
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    at, last = wintypes.POINT(), Last(ctypes.sizeof(Last), 0)
+    user.GetCursorPos(ctypes.byref(at))
+    user.GetLastInputInfo(ctypes.byref(last))
+    return at.x, at.y, last.time
+
+
+def bring_front(window: int) -> bool:
+    """Bring a window to the front, opening it first if it is minimised."""
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    for f in (user.IsIconic, user.SetForegroundWindow, user.BringWindowToTop):
+        f.argtypes = [wintypes.HWND]
+    user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user.SwitchToThisWindow.argtypes, user.SwitchToThisWindow.restype = [wintypes.HWND, wintypes.BOOL], None
+    if user.IsIconic(window):
+        user.ShowWindow(window, 9)
+    if not user.SetForegroundWindow(window):
+        user.SwitchToThisWindow(window, True)
+    for _ in range(20):
+        if front_handle() == window:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def window_do(window: int, what: str) -> None:
+    """Close, minimise or enlarge a window. Closing asks the app nicely, so it can still offer to save."""
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    if what == "close":
+        user.PostMessageW(window, 0x0010, 0, 0)
+    else:
+        user.ShowWindow(window, {"minimize": 6, "maximize": 3}[what])
+
+
 def screen_changed(path: str, before: bytes | None) -> tuple[bool, bytes]:
     """Compare some points of a saved picture with the last one, which is far quicker than reading it."""
     with open(path, "rb") as f:
