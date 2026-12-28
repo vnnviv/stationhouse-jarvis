@@ -419,6 +419,9 @@ def test_empty_doubts_are_left_out_and_a_misplaced_one_is_moved():
     say = {"answer": [{"text": "Accuracy dropped with longer prompts.", "from": [1]}], "unsure": "This could be wrong or not apply elsewhere.", "missing": "This applies to one small model and may not apply elsewhere."}
     out = research.checked(say, quotes)
     assert out["unsure"] == say["missing"] and not out["missing"]
+    twice = "Only five models were tested."
+    out = research.checked({**say, "unsure": twice, "missing": twice}, quotes)
+    assert out["unsure"] == twice and not out["missing"]
 
 
 def test_the_searches_run_side_by_side_and_keep_their_order(session, monkeypatch):
@@ -694,3 +697,31 @@ def test_asking_for_news(words):
 @pytest.mark.parametrize("words", ["What's new?", "What is a new model?", "show me the newest task"])
 def test_other_words_are_not_asking_for_news(words):
     assert not companion._NEWS.match(words)
+
+
+FINDS = {"where": "Paper", "title": "How far one neuron can move a language model", "url": "https://x.org/n", "date": "2026", "about": "", "for": "steering neuron language model",
+         "text": "We ask how much steering one neuron changes what a language model says. This paper studies steering one neuron in a language model. "
+                 "We propose a way of steering one neuron in a language model. The largest group of neurons pulls every answer toward one topic."}
+
+
+def test_what_a_paper_found_comes_before_what_it_asked():
+    ask = "Does steering one neuron change what a language model says?"
+    found = {**FINDS, "text": FINDS["text"].replace("The largest", "Results show that steering one neuron changed 40% of what the model says. The largest")}
+    _, lines = research.shortlist(ask, [found])
+    assert lines[0][1].startswith("Results show")
+    assert research._tells("Coffee was associated with lower blood pressure.", 1) > research._tells("This study examines coffee and blood pressure.", 0)
+
+
+def test_it_reads_on_when_the_first_sentences_say_nothing(session, monkeypatch):
+    """A paper on the topic is not left unquoted because its aim was read and its finding was not."""
+    filler = [{**FINDS, "title": f"One neuron in a language model, part {n}", "url": f"https://x.org/{n}"} for n in range(3)]
+    monkeypatch.setattr(web_sources, "look", lambda w: (filler, []))
+    monkeypatch.setattr(research, "MOST_JUDGED", 2)
+    session.start("Does steering one neuron change what a language model says?")
+    out = session.look(True, wait=True)
+    checks = [m for m in session.jarvis.sent if "<sentence>" in m[-1]["content"]]
+    assert not out["quotes"] and len(checks) == 4  # two, two more, and then it says so
+    session.jarvis.say["helps"] = [("neuron", {"helps": "answers", "fit": "background"})]
+    session.jarvis.sent.clear()
+    session.look(True, wait=True)
+    assert len([m for m in session.jarvis.sent if "<sentence>" in m[-1]["content"]]) == 2  # enough to go on with
