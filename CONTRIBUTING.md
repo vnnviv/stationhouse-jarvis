@@ -33,6 +33,7 @@ The tests need no model, microphone, screen or Stationhouse account, and also ru
 | --- | --- |
 | `app.py` | Starts everything, talks to the model, serves the page |
 | `companion.py` | Hears, looks, answers aloud and points |
+| `voice.py`, `voices/` | How Jarvis sounds |
 | `offers.py` | Decides when Jarvis may bring something up by itself |
 | `hands.py` | Screen control, and what it may never do |
 | `guides.py` | The fixed step-by-step guides |
