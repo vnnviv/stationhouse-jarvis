@@ -78,11 +78,11 @@ def pieces(text: str, most: int = 220) -> list[str]:
 
 def faster(sound, speed: float):
     """The same voice, slower or faster, without changing its pitch."""
+    if abs(speed - 1) < 0.01:
+        return sound
     import av
     import numpy as np
 
-    if abs(speed - 1) < 0.01:
-        return sound
     graph = av.filter.Graph()
     source = graph.add_abuffer(sample_rate=RATE, format="flt", layout="mono", time_base="1/24000")
     graph.link_nodes(source, graph.add("atempo", f"{speed:.2f}"), graph.add("abuffersink")).configure()
