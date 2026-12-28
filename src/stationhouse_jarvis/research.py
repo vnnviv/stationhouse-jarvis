@@ -99,6 +99,8 @@ _DO_THIS = re.compile(r"(measure|use|compare|run|check|test|try|make|add|keep|fi
 _BUT = re.compile(r"(?:,|;|\u2014|\.)?\s+(?=(?:yet|but|however|although|though)\b)", re.I)
 _FOUND = re.compile(r"\b(we (find|found|show|demonstrate)|results?|finds|found|shows?|suggests?|improv\w+|increas\w+|reduc\w+|decreas\w+|(more|less|better|worse|higher|lower) than|however|yet|but|only|limit\w*)\b", re.I)
 _METHOD = re.compile(r"\b(we (also |then |first )?(propose|study|explore|introduce|consider|present|use|investigate|replicate|rank|develop|test|evaluate|compare|train|apply|examine|analy[sz]e|build)|this paper (proposes|introduces|presents)|(can be |is |are )defined as|refers? to)\b", re.I)
+_AIM = re.compile(r"\b(we (ask|state|address|review|aim|describe|outline|release|curate)|this (study|paper|work|article|review) \w+s|(is|are|remains?|has been) (poorly|unclear|unknown|debated|hypothesi[sz]ed)|yet no|there is (a )?(vigorous |much |ongoing )?debate|were recruited|was performed|literature review|some argue|code is|available at)\b", re.I)
+_RESULT = re.compile(r"\b(significant(ly)?|associated with|correlat\w+|conclusions?|(data|evidence|results|findings) (suggest|indicate|show|support)|none of|no (effect|change|difference|\w+ improved)|unchanged|passed|outperform\w*|risk factors?|prefers?|leads? to|led to|at least|fewer|times)\b|\d%|\d+(,\d+)* (single |of )?\w+ (pass|show|chang|pull|switch|fail)\w*", re.I)
 _DEFINES = re.compile(r"\b(is|are|means?) (an? |the )?(\w+ )?(practice|process|study|field|task|technique|method|type|kind|form|term|ability|tendency|use) (of|for|that|in which|where)\b|\b(defined as|refers? to|(also )?called)\b", re.I)
 _WHAT_IS = re.compile(r"\bwhat('s| is| are| does| do)\b(?!.*\b(happen|effect|best|fair|good|cause))|\bmean(ing|s)?\b|\bdefin", re.I)
 _LIMIT = re.compile(r"^(however|but|yet|still|that said)\b|\b(provisional|preliminary|caution|limitations?|not yet|replicat\w+)\b", re.I)
@@ -171,6 +173,13 @@ def unseen(question: str, sources: list) -> str:
     return " ".join(best) if len(best) > 1 else ""
 
 
+def _tells(line: str, place: float) -> float:
+    """How likely a sentence is to say what was found, instead of what was asked or done. The aim of a paper shares the most words with a question,
+    and its findings often use other words. `place` is 0 for the first sentence and 1 for the last: findings come late."""
+    said = 1.0 * bool(_FOUND.search(line)) + 1.5 * bool(_RESULT.search(line)) + place
+    return said - 1.0 * bool(_METHOD.search(line)) - 2.0 * bool(_AIM.search(line)) - 9.0 * (len(line) > 700)  # a wall of text or a list, not a sentence to quote
+
+
 def shortlist(question: str, found: list, also: str = "", passed: list | None = None) -> tuple[list, list]:
     """The sources that fit best, and their most telling sentences as (source number, sentence), best first.
     What the person said about their question (`also`) helps to pick sentences, but not sources. A web source that shares too few words
@@ -184,8 +193,9 @@ def shortlist(question: str, found: list, also: str = "", passed: list | None = 
         if s.get("retracted"):  # never evidence
             continue
         title = _stem(s["title"])
-        scored = sorted(((len(want & _stem(line)) + 0.5 * len(extra & _stem(line)) + 1.5 * len(close & _pairs(line)) + bool(_FOUND.search(line)) - bool(_METHOD.search(line)), -i, line)
-                         for i, line in enumerate(sentences(s["text"]))), reverse=True)
+        every = sentences(s["text"])
+        scored = sorted(((len(want & _stem(line)) + 0.5 * len(extra & _stem(line)) + 1.5 * len(close & _pairs(line)) + _tells(line, i / max(len(every) - 1, 1)), -i, line)
+                         for i, line in enumerate(every)), reverse=True)
         if not scored:
             continue
         body = set().union(*(_stem(line) for _, _, line in scored[:40]))
@@ -320,6 +330,8 @@ def checked(raw: dict, quotes: list) -> dict:
         unsure = ""
     if re.match(r"(this|it) (only )?(applies|may|might|could|is|was)\b", missing, re.I):  # a doubt, and not a thing to look for
         missing, unsure = "", unsure or missing
+    if missing == unsure:  # the same doubt twice
+        missing = ""
     if many and re.search(r"\bone (\w+ )?(study|source|paper)\b", unsure, re.I):
         unsure = ""
     if not answer:  # doubts about an answer that isn't there only confuse
@@ -655,7 +667,7 @@ class Session:
                 self._set(turn, step="ready", doing="", quotes=[], result={**EMPTY, "near": bool(strange), "unseen": strange})
                 return
             quotes, at_once = [], MOST_AT_ONCE if getattr(self.jarvis, "strong", False) else 1
-            lines = lines[:max(MOST_JUDGED, at_once)]
+            more, lines = lines[max(MOST_JUDGED, at_once):][:MOST_JUDGED], lines[:max(MOST_JUDGED, at_once)]
             named = [(f"{sources[n]['where']}: {sources[n]['title'][:60]}", line) for n, line in lines]
             judged: list = []
             if at_once == 1 and len(lines) > 1 and hasattr(self.jarvis, "prime"):  # read what every check starts with once, and not again for each sentence
@@ -664,6 +676,14 @@ class Session:
                 if not self._set(turn, doing=f"Checking {len(lines)} sentences" if at_once > 1 else f"Checking sentence {len(judged) + 1} of {len(lines)}"):
                     return
                 judged += self._judge(named[len(judged):len(judged) + at_once], idea, told)
+            if any(is_answer(line, helps, self.english) for (_, line), (helps, _) in zip(lines, judged)) or strange:
+                more = []
+            while more:  # nothing yet, so read on before saying that there is nothing
+                if not self._set(turn, doing="Nothing clear yet, so I'm reading on"):
+                    return
+                batch, more = more[:at_once], more[at_once:]
+                judged += self._judge([(f"{sources[n]['where']}: {sources[n]['title'][:60]}", line) for n, line in batch], idea, told)
+                lines = lines + batch
             for (n, line), (helps, fit) in zip(lines, judged):
                 if helps == "other":
                     continue
