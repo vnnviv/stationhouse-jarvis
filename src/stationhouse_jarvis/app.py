@@ -267,6 +267,8 @@ def in_session(session: research.Session, what: dict) -> dict:
 
 def handler(jarvis: Jarvis, port: int):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    if name := os.environ.get("CODESPACE_NAME"):  # a computer in the cloud, whose page only its owner can open
+        hosts.add(f"{name}-{port}.{os.environ.get('GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN', 'app.github.dev')}")
 
     class H(BaseHTTPRequestHandler):
         def _send(self, body: bytes, kind: str, status: int = 200):

@@ -40,6 +40,17 @@ def test_other_websites_are_refused(url):
     assert call(url + "/api/ask", b"{}", **{"X-Jarvis": ""})[0] == 403
 
 
+def test_a_computer_in_the_cloud_may_use_its_own_address_and_no_other(monkeypatch):
+    monkeypatch.setenv("CODESPACE_NAME", "my-space")
+    server = app.serve(app.Jarvis("m", "http://127.0.0.1:9"))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url, port = f"http://127.0.0.1:{server.server_port}", server.server_port
+    assert call(url + "/", Host=f"my-space-{port}.app.github.dev")[0] == 200
+    assert call(url + "/", Host=f"other-space-{port}.app.github.dev")[0] == 403
+    assert call(url + "/api/status", Host=f"my-space-{port}.app.github.dev", **{"X-Jarvis": ""})[0] == 403
+    server.shutdown()
+
+
 def test_model_off_is_reported_and_the_rest_works(url):
     assert json.loads(call(url + "/api/status")[1])["model"] == "off"
     status, body, _ = call(url + "/api/ask", json.dumps({"question": "hi"}).encode())

@@ -1,0 +1,19 @@
+name: Cloud
+
+on:
+  pull_request:
+    paths: [".devcontainer/**", ".github/workflows/cloud.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set it up as GitHub Codespaces does, open the page, and get an answer from the model
+        run: |
+          npx --yes @devcontainers/cli up --workspace-folder . --skip-post-attach
+          npx --yes @devcontainers/cli exec --workspace-folder . python tests/real_cloud.py

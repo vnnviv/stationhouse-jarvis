@@ -1,0 +1,10 @@
+{
+  "name": "Stationhouse Jarvis",
+  "image": "mcr.microsoft.com/devcontainers/python:3.13",
+  "hostRequirements": { "cpus": 4 },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postAttachCommand": "python -m stationhouse_jarvis.app --guide-only",
+  "forwardPorts": [8737],
+  "portsAttributes": { "8737": { "label": "Jarvis", "onAutoForward": "openBrowser" } },
+  "otherPortsAttributes": { "onAutoForward": "ignore" }
+}
