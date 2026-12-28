@@ -509,7 +509,7 @@ def test_the_voice_and_its_speed_can_be_changed():
     model.voice = Natural()
     c.hear("Can you change your voice?")
     c.hear("Talk slower")
-    assert used == [("Bella", 1.0), ("Bella", .85)] and not model.sent and len(desk.played) == 2
+    assert used == [("Cozy", 1.0), ("Cozy", .85)] and not model.sent and len(desk.played) == 2
 
 
 def test_the_windows_voice_steps_in():
@@ -533,7 +533,9 @@ def test_a_tampered_voice_file_is_refused(monkeypatch, tmp_path):
     monkeypatch.setattr(voice.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"not the model"))
     with pytest.raises(OSError):
         voice.fetch("voices-v1.0.bin")
-    assert not list(tmp_path.iterdir())
+    with pytest.raises(OSError):
+        voice.fetch("language_model_q4.onnx")
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]
 
 
 @pytest.mark.parametrize("ask", ["Where is start my own?", "Jarvis, show me the Start my own button.", "point to start my own"])

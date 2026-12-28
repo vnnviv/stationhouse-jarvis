@@ -332,7 +332,7 @@ class Companion:
         self.walk: guides.Walk | None = None
         self.interview: guides.Interview | None = None
         self.home = home or Path.home() / "Documents" / "Stationhouse"
-        self.settings = {"aloud": True, "font": 16, "voice": "Heart", "speed": 1.0, **self._load("settings.json")}
+        self.settings = {"aloud": True, "font": 16, "voice": voice.DEFAULT, "speed": 1.0, **self._load("settings.json")}
         self.overlay.send(font=self.settings["font"])
         self.mic_stop = threading.Event()
         self.key: str | None = None

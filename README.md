@@ -246,7 +246,7 @@ There is no window and no button. A small light at the top of the screen shows t
 | Prepare a review | "Help me review this" |
 | Move through a guide | "Next", "back", "undo that", "read that back", "stop" |
 | Cut off an answer | Talk over it, or press **Esc** twice or the pause key |
-| Change how Jarvis sounds | "Change your voice" (four voices), "talk slower", "talk faster" |
+| Change how Jarvis sounds | "Change your voice" (five voices: Playful, Cozy, Bubbly, Little kid, Sunny guy), "talk slower", "talk faster" |
 | Read instead of listen | "Captions only", "talk out loud again", "make the text bigger" |
 | Type instead of talk | **Ctrl+Shift+Enter** opens a slim bar. It also works while the microphone is off |
 | Turn the microphone off or on | **Ctrl+Shift+Space** when Jarvis is quiet (or **Ctrl+Shift+F9** or F10 if another app uses that; Jarvis shows which one when it starts), or say "stop listening" to turn it off |
@@ -295,7 +295,7 @@ The steps and questions are fixed, so they do not depend on the language model. 
 | Pointing | Windows gives the exact edges and names of buttons, links and tabs in the front window, the same way it does for screen readers. When someone names one of them, the box appears without asking the language model. For other questions, the model names a numbered line of the text it was given, and Jarvis draws a box around that line. What is typed into a box is not read this way, except the browser's address bar. |
 | Knowing the task | When the browser shows a Stationhouse task, or someone says its number, Jarvis reads the full task from Stationhouse instead of relying on the text on the screen. |
 | Knowing the projects | When Jarvis starts, it reads each project's own page, latest update and findings through the Stationhouse tool. A question gets the few passages that share its words. |
-| Speaking | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open speech model (Apache-2.0), through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). It is downloaded once, about 205 MB. A Windows voice is used if it cannot run. |
+| Speaking | Five warm, acted voices, spoken by [Chatterbox Turbo](https://huggingface.co/ResembleAI/chatterbox-turbo-ONNX), an open speech model (MIT). It is downloaded once, about 500 MB, and takes about 1 GB of memory. The voices were made up from written descriptions with [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) (Apache-2.0) and copy no real person. If it cannot run or cannot keep up, the smaller [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0, about 205 MB) speaks, through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), and after that a Windows voice. |
 
 Sound and pictures stay on the computer, and so do questions and answers, unless the online model is turned on for them. A web search in a research session sends only its search words, after a yes. The overlay, checklists, drawing on the screen, showing words before the voice, acting on short commands early, changing a question midway and stopping with Esc follow ideas published for [Skydive](https://openai.com/index/meet-skydive/); no code is taken from it. Limits:
 
