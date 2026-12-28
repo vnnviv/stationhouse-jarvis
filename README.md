@@ -44,7 +44,21 @@ A small light appears at the top of the screen, and Jarvis says hello. Then just
 
 - **Without a microphone, or on a Mac or Linux:** add `--guide-only` to the last line. Only the research page opens, in the browser. On a Mac (macOS 14 or newer) its button sets up the AI, as on Windows. On Linux, install [Ollama](https://ollama.com/download) first.
 - **With a built-in graphics chip:** add `--graphics`. On one laptop, answers then started 2 to 3 times sooner.
-- **With too little memory:** an open model can run online with a free key. It is off until someone turns it on. See [A research session](#a-research-session).
+- **With too little memory:** open Jarvis [in the cloud](#in-the-cloud), or keep it on the laptop and let an open model run online with a free key. That is off until someone turns it on. See [A research session](#a-research-session).
+
+### In the cloud
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/vnnviv/stationhouse-jarvis?quickstart=1)
+
+This runs the research page and its model on a computer at GitHub, and opens the page in the browser. The laptop needs no free memory, and no key is needed, only a GitHub account.
+
+1. Press the button, then **Create codespace**. The first start downloads about 5 GB there, once, and takes several minutes. Jarvis then opens in a new tab. If it does not, open the **Ports** tab and press the globe next to "Jarvis".
+2. For Stationhouse projects and tasks, open a new terminal there and run `python -m stationhouse_cli.cli login`. Web searches work without it.
+3. Saved notes appear in the file list on the left, in `my-research`. Download what should be kept, because GitHub deletes a codespace after 30 days without use.
+
+- **What is missing there:** the parts that need the person's own screen. Jarvis cannot point, press, or read an open paper. Questions are typed, or spoken with the microphone button on the page.
+- **Cost:** a personal GitHub account includes 120 core hours a month, which is 30 hours on the 4-core computer that Jarvis needs. Without a payment method on the account, it stops at that limit instead of charging ([GitHub's billing page](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces), checked in December 2026). It also stops by itself when nobody uses it. To stop it sooner, use [github.com/codespaces](https://github.com/codespaces).
+- **Privacy:** the page is private to the account that opened it. Questions and notes are then on GitHub's computer instead of the person's own.
 
 ---
 

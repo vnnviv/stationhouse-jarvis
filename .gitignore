@@ -5,3 +5,6 @@ __pycache__/
 .env
 results/
 build/
+
+# Notes that were saved while Jarvis ran in the cloud
+/my-research/
